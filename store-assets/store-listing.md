@@ -170,6 +170,7 @@ privacy policy, which currently states the app is not directed at under-13s.
 |---|---|
 | Privacy policy | `https://web-ahmadiss12s-projects.vercel.app/privacy` |
 | Account deletion | `https://web-ahmadiss12s-projects.vercel.app/delete-account` |
+| Terms of service | `https://web-ahmadiss12s-projects.vercel.app/terms` (live once the plans work is deployed) |
 | Support email | ahmaisma555@gmail.com |
 
 Verified live and publicly reachable (HTTP 200, no login redirect).
@@ -202,3 +203,39 @@ Play Console under Main store listing > Video.
 ```
 YouTube URL: TODO
 ```
+
+---
+
+## When paid plans launch
+
+Apply these only when Plus and Pro can actually be bought. Before that, the
+listing and Data Safety form must keep describing the free app as it is.
+
+**Data Safety: add one row**
+
+| Category | Type | Collected | Shared | Purpose | Optional |
+|---|---|---|---|---|---|
+| Financial info | Purchase history | Yes | No | App functionality, account management | Optional (only if the user subscribes) |
+
+Google Play processes the payment itself, so card and bank details are not
+collected by the app and are not declared.
+
+**Full description: add before "GOOD TO KNOW"**
+
+```
+PLANS
+
+CoachVision is free to use, with unlimited AI-tracked workouts on six
+bodyweight exercises. Plus adds every exercise, weighted training, the full
+form review, readiness detail, unlimited history and PDF reports. Pro adds
+coaching tools for trainers. Subscriptions renew automatically until you
+cancel in Google Play.
+```
+
+**Other checks**
+
+- Play adds the "In-app purchases" label to the listing by itself.
+- The terms (`/terms`) and the updated privacy policy (`/privacy`) must be live
+  on the website before the first subscription is sold.
+- The in-app paywall must show the price, billing period, trial terms and
+  auto-renewal before purchase, with links to the terms and privacy policy.

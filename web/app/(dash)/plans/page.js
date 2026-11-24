@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { PLAN_ORDER, planLabel } from '@/lib/plans';
@@ -88,6 +89,13 @@ export default function PlansPage() {
           </table>
         )}
       </div>
+      <p className="muted" style={{ marginTop: 14 }}>
+        Billing, cancellation and refunds are covered in the{' '}
+        <Link href="/terms" style={{ color: 'var(--brand)', fontWeight: 800 }}>
+          terms of service
+        </Link>
+        .
+      </p>
     </>
   );
 }

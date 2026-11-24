@@ -6,6 +6,7 @@ import { apiConfig } from './api/config';
 // policy to be reachable from inside the app, not only from the store listing.
 export const LEGAL_PAGES = {
   privacy: '/privacy',
+  terms: '/terms',
   deleteAccount: '/delete-account',
 };
 

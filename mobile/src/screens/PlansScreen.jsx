@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { PlanTag } from '@/src/components/PlanTag';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
+import { LEGAL_PAGES, openLegalPage } from '@/src/services/legal-pages';
 import { PLAN_ORDER, planLabel } from '@/src/services/plan-access';
 import { useAppState } from '@/src/state/app-state';
 import { usePlan } from '@/src/state/use-plan';
@@ -110,6 +111,16 @@ export function PlansScreen() {
                 </Card>
               );
           })}
+
+          <View style={styles.legalRow}>
+            <Pressable accessibilityRole="link" onPress={() => openLegalPage(LEGAL_PAGES.terms)} hitSlop={8}>
+              <Text style={[styles.legalLink, { color: colors.brandAlt }]}>Terms of service</Text>
+            </Pressable>
+            <Text style={[styles.legalLink, { color: colors.textSecondary }]}>·</Text>
+            <Pressable accessibilityRole="link" onPress={() => openLegalPage(LEGAL_PAGES.privacy)} hitSlop={8}>
+              <Text style={[styles.legalLink, { color: colors.brandAlt }]}>Privacy policy</Text>
+            </Pressable>
+          </View>
         </ScrollView>
       </SafeAreaView>
     );
@@ -136,4 +147,6 @@ const styles = StyleSheet.create({
     currentText: { fontSize: 11, fontWeight: '900' },
     highlightRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
     highlightText: { flex: 1, fontSize: 13, lineHeight: 19 },
+    legalRow: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginTop: 4 },
+    legalLink: { fontSize: 13, fontWeight: '700' },
 });

@@ -19,11 +19,11 @@ import { Input } from '@/src/components/Input';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { TrainerDashboardCard } from '@/src/components/TrainerDashboardCard';
+import { LEGAL_PAGES, openLegalPage } from '@/src/services/legal-pages';
 import { planLabel } from '@/src/services/plan-access';
 import { useAppState } from '@/src/state/app-state';
 import { usePlan } from '@/src/state/use-plan';
 import { getThemeColors } from '@/src/theme/colors';
-import { LEGAL_PAGES, openLegalPage } from '@/src/services/legal-pages';
 
 export function SettingsScreen() {
     const router = useRouter();
@@ -126,7 +126,8 @@ export function SettingsScreen() {
         </Card>
 
         <Card style={styles.listCard}>
-          <SettingRow icon="shield-checkmark-outline" label="Privacy policy" value="What we collect and how to delete it" onPress={() => openLegalPage(LEGAL_PAGES.privacy)} colors={colors} isLast/>
+          <SettingRow icon="shield-checkmark-outline" label="Privacy policy" value="What we collect and how to delete it" onPress={() => openLegalPage(LEGAL_PAGES.privacy)} colors={colors}/>
+          <SettingRow icon="document-text-outline" label="Terms of service" value="Using CoachVision, subscriptions and refunds" onPress={() => openLegalPage(LEGAL_PAGES.terms)} colors={colors} isLast/>
         </Card>
 
         {canUseWebDashboard ? <TrainerDashboardCard /> : null}

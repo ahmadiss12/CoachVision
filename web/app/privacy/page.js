@@ -2,7 +2,7 @@ import Link from 'next/link';
 
 // Published publicly in the Play Store listing; data requests arrive here.
 const CONTACT_EMAIL = 'ahmaisma555@gmail.com';
-const LAST_UPDATED = '28 July 2026';
+const LAST_UPDATED = '24 November 2026';
 
 const DESCRIPTION =
   'How CoachVision collects, uses, stores, and deletes your personal and fitness data.';
@@ -97,6 +97,15 @@ export default function PrivacyPolicyPage() {
             <td>To count repetitions and detect form errors</td>
           </tr>
           <tr>
+            <td>Purchases</td>
+            <td>
+              If you subscribe: your plan, subscription status, renewal date, and the
+              purchase token and order ID that Google Play issues. We never receive your
+              card or bank details.
+            </td>
+            <td>To give you the features you paid for, on any device you sign in to</td>
+          </tr>
+          <tr>
             <td>Messages</td>
             <td>
               Messages exchanged between you and your trainer, if you use the coaching
@@ -120,11 +129,12 @@ export default function PrivacyPolicyPage() {
           a workout screen is open, and processed on your device as described above.
         </li>
         <li>
-          <strong>Photo library</strong> — requested only if you choose to set a profile
-          picture. We access the single image you select, nothing else.
+          <strong>Photos</strong> — if you choose to set a profile picture, you pick one
+          image with your phone&apos;s photo picker. The app receives only that image and
+          has no access to the rest of your photos.
         </li>
       </ul>
-      <p>You can refuse or revoke either permission in your device settings.</p>
+      <p>You can refuse or revoke camera access in your device settings.</p>
 
       <h2>4. How your data is used</h2>
       <ul>
@@ -164,6 +174,14 @@ export default function PrivacyPolicyPage() {
             </td>
           </tr>
           <tr>
+            <td>Google (Google Play)</td>
+            <td>
+              Sells and bills subscriptions. Google handles your payment details under its
+              own privacy policy; we receive only the purchase information described
+              above.
+            </td>
+          </tr>
+          <tr>
             <td>Render</td>
             <td>Hosts the application server and database</td>
           </tr>
@@ -198,7 +216,8 @@ export default function PrivacyPolicyPage() {
 
       <h2>7. How long we keep data</h2>
       <p>
-        Account, profile, and workout data is kept for as long as your account exists.
+        Account, profile, workout, and purchase data is kept for as long as your account
+        exists. Google keeps its own records of Play purchases under its policies.
         When you delete your account, it is removed immediately and permanently — see
         the next section.
       </p>
@@ -220,6 +239,10 @@ export default function PrivacyPolicyPage() {
         workout and repetition history, session feedback, readiness predictions, and
         coaching links. It is immediate and cannot be undone. Messages you sent to a
         trainer are removed together with your account.
+      </p>
+      <p>
+        Deleting your account does not cancel a Google Play subscription. Cancel it in
+        Google Play first, as described in the <Link href="/terms">terms of service</Link>.
       </p>
       <p>
         Backups taken before deletion may persist for a short period in our hosting
@@ -265,6 +288,7 @@ export default function PrivacyPolicyPage() {
       </p>
 
       <div className="foot">
+        <Link href="/terms">Terms of service</Link> ·{' '}
         <Link href="/delete-account">Account deletion</Link>
       </div>
     </div>

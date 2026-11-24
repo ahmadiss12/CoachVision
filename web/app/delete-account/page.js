@@ -2,7 +2,7 @@ import Link from 'next/link';
 
 // Published publicly in the Play Store listing; deletion requests arrive here.
 const CONTACT_EMAIL = 'ahmaisma555@gmail.com';
-const LAST_UPDATED = '28 July 2026';
+const LAST_UPDATED = '24 November 2026';
 const APP_NAME = 'CoachVision';
 const PACKAGE_NAME = 'com.ahmadiss12.coachvision';
 
@@ -40,6 +40,13 @@ export default function DeleteAccountPage() {
         <strong>Deletion is immediate and permanent.</strong> Your workout history
         cannot be recovered afterwards, and support cannot restore it. If you only want
         to stop using the app for a while, sign out instead.
+      </div>
+
+      <div className="callout">
+        <strong>Have a Plus or Pro subscription?</strong> Deleting your account does not
+        cancel it. Cancel it first in the Play Store app: tap your profile picture, then{' '}
+        <strong>Payments &amp; subscriptions &rarr; Subscriptions</strong>, choose{' '}
+        {APP_NAME} and tap Cancel.
       </div>
 
       <h2>Option 1 — Delete from inside the app (fastest)</h2>
@@ -92,6 +99,7 @@ export default function DeleteAccountPage() {
         <li>Goals and training preferences</li>
         <li>Coaching links with any trainer, and messages you exchanged with them</li>
         <li>Programs you created, if you are a trainer</li>
+        <li>Your plan and the subscription records we hold for your account</li>
       </ul>
       <p>
         After deletion your email address is released, so you can register a fresh
@@ -131,7 +139,8 @@ export default function DeleteAccountPage() {
       </p>
 
       <div className="foot">
-        <Link href="/privacy">Privacy policy</Link>
+        <Link href="/privacy">Privacy policy</Link> ·{' '}
+        <Link href="/terms">Terms of service</Link>
       </div>
     </div>
   );
