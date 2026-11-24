@@ -21,6 +21,7 @@ import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { TrainerDashboardCard } from '@/src/components/TrainerDashboardCard';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
+import { LEGAL_PAGES, openLegalPage } from '@/src/services/legal-pages';
 
 export function SettingsScreen() {
     const router = useRouter();
@@ -108,6 +109,10 @@ export function SettingsScreen() {
             </View>
             <Switch value={themeMode === 'light'} onValueChange={toggleThemeMode} thumbColor={themeMode === 'light' ? colors.brandAlt : '#f4f3f4'} trackColor={{ false: '#6B7280', true: '#99F6E4' }}/>
           </View>
+        </Card>
+
+        <Card style={styles.listCard}>
+          <SettingRow icon="shield-checkmark-outline" label="Privacy policy" value="What we collect and how to delete it" onPress={() => openLegalPage(LEGAL_PAGES.privacy)} colors={colors} isLast/>
         </Card>
 
         {canUseWebDashboard ? <TrainerDashboardCard /> : null}
