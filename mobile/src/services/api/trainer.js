@@ -29,6 +29,11 @@ export async function listClientSessions(clientId) {
   return apiRequest(`/trainer/clients/${clientId}/sessions`, { auth: true });
 }
 
+/** A client's completed-workout totals, windowed by the trainer's plan. */
+export async function getClientSessionStats(clientId) {
+  return apiRequest(`/trainer/clients/${clientId}/sessions/stats`, { auth: true });
+}
+
 export async function getClientSessionDetail(clientId, sessionId) {
   return apiRequest(`/trainer/clients/${clientId}/sessions/${sessionId}`, { auth: true });
 }

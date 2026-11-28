@@ -55,7 +55,7 @@ function buildSuggestedPlan(input) {
 
 export function HomeScreen() {
     const router = useRouter();
-    const { authUser, history, latestSummary, profile, goals, bodyMetrics, themeMode } = useAppState();
+    const { authUser, history, sessionCount, latestSummary, profile, goals, bodyMetrics, themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
     const userLabel = authUser?.email ? authUser.email.split('@')[0] : 'athlete';
     const recentScore = latestSummary?.score ?? 0;
@@ -70,7 +70,7 @@ export function HomeScreen() {
     const shouldRemindBodyUpdate = !latestBodyEntry
         ? true
         : now.getTime() - new Date(latestBodyEntry.date).getTime() > 7 * 24 * 60 * 60 * 1000;
-    const shouldRemindWorkout = history.length === 0;
+    const shouldRemindWorkout = sessionCount === 0;
     const suggestion = buildSuggestedPlan({
         targetWeightLeft,
         currentBodyFat: profile?.bodyFatPercent ?? null,
@@ -110,7 +110,7 @@ export function HomeScreen() {
 
         <View style={styles.metricGrid}>
           <View style={styles.metricRow}>
-            <MetricTile icon="calendar-number-outline" label="Total sessions" value={history.length} tone="brand" />
+            <MetricTile icon="calendar-number-outline" label="Total sessions" value={sessionCount} tone="brand" />
             <MetricTile icon="pulse-outline" label="Latest score" value={recentScore} tone="success" />
           </View>
           <View style={styles.metricRow}>

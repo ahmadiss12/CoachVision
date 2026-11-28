@@ -4,11 +4,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
+import { LockedNotice } from '@/src/components/LockedNotice';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { getExerciseMetadata } from '@/src/constants/exercise-metadata';
 import { listClientAssignments } from '@/src/services/api/programs';
-import { listClientSessions } from '@/src/services/api/trainer';
+import { getClientSessionStats, listClientSessions } from '@/src/services/api/trainer';
 import { useAppState } from '@/src/state/app-state';
+import { usePlan } from '@/src/state/use-plan';
 import { getThemeColors } from '@/src/theme/colors';
 
 function formatExerciseName(exerciseId) {
@@ -27,8 +29,12 @@ export function ClientSessionsScreen() {
     const router = useRouter();
     const { clientId, clientName } = useLocalSearchParams();
     const { themeMode, ensureFreshAccessToken } = useAppState();
+    const { planForHigherLimit } = usePlan();
     const colors = getThemeColors(themeMode);
     const [sessions, setSessions] = useState([]);
+    // Totals from the server: the list only holds sessions inside the history
+    // window of the trainer's plan.
+    const [stats, setStats] = useState(null);
     const [activeAssignment, setActiveAssignment] = useState(null);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState(null);
@@ -44,6 +50,9 @@ export function ClientSessionsScreen() {
                 setActiveAssignment(assignments.find((a) => a.status === 'active') ?? null);
             })
             .catch(() => setActiveAssignment(null));
+        getClientSessionStats(clientId)
+            .then(setStats)
+            .catch(() => setStats(null));
         try {
             setSessions(await listClientSessions(clientId));
         } catch (err) {
@@ -66,14 +75,25 @@ export function ClientSessionsScreen() {
         refresh();
     }, [refresh]);
 
+    const hiddenCount = stats ? Math.max(0, stats.totalCompleted - stats.visibleCompleted) : 0;
+
     return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.container}>
         <ScreenHeader
           showBack
           icon="barbell-outline"
           title={clientName ? `${clientName}'s workouts` : 'Client workouts'}
-          subtitle={`${sessions.length} completed ${sessions.length === 1 ? 'session' : 'sessions'}`}
+          subtitle={hiddenCount > 0
+            ? `${sessions.length} of ${stats.totalCompleted} completed sessions shown`
+            : `${sessions.length} completed ${sessions.length === 1 ? 'session' : 'sessions'}`}
         />
+        {stats?.historyDays != null ? (
+          <LockedNotice
+            plan={planForHigherLimit('historyDays')}
+            title={`Showing the last ${stats.historyDays} days`}
+            message="Older sessions are kept and appear when you upgrade."
+          />
+        ) : null}
         {activeAssignment ? (
           <Card style={styles.assignmentCard}>
             <View style={[styles.itemIcon, { backgroundColor: `${colors.success}22` }]}>

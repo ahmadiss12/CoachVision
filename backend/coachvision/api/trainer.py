@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session as DbSession
 from .deps import get_current_user, require_role
 from .reports import _exercise_name, _rep_stats, _to_float
 from .plan_access import (
+    completed_session_stats,
     entitlements_for,
     has_client_capacity,
     history_cutoff,
@@ -34,6 +35,7 @@ from .schemas import (
     ReportRepStatsResponse,
     SessionFeedbackResponse,
     SessionResponse,
+    SessionStatsResponse,
     TrainerClientResponse,
 )
 from ..db.models import ClientInvite, Exercise, RepEvent, Session, SessionFeedback, TrainerClient, User
@@ -257,6 +259,18 @@ def client_sessions(
         query.order_by(Session.ended_at.desc(), Session.created_at.desc())
     ).all()
     return [SessionResponse.model_validate(row) for row in rows]
+
+
+@router.get("/trainer/clients/{client_id}/sessions/stats", response_model=SessionStatsResponse)
+def client_session_stats(
+    client_id: UUID,
+    db: DbSession = Depends(get_db),
+    trainer: User = Depends(require_role("trainer")),
+) -> SessionStatsResponse:
+    """A client's completed-workout totals, windowed by the trainer's plan."""
+    if _get_active_link(db, trainer.id, client_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Client not found")
+    return completed_session_stats(db, client_id, entitlements_for(trainer))
 
 
 @router.get(

@@ -24,6 +24,9 @@ export default function ClientDetailPage() {
   const fullDetailPlan = planForFeature(entitlements, 'full_client_session_detail');
 
   const [sessions, setSessions] = useState([]);
+  // Totals from the server: the list only holds sessions inside the history
+  // window of the trainer's plan.
+  const [stats, setStats] = useState(null);
   const [assignments, setAssignments] = useState([]);
   const [detail, setDetail] = useState(null);
   const [detailFor, setDetailFor] = useState(null);
@@ -34,6 +37,9 @@ export default function ClientDetailPage() {
     api(`/trainer/clients/${clientId}/sessions`)
       .then(setSessions)
       .catch((err) => setError(err?.message || 'Failed to load sessions.'));
+    api(`/trainer/clients/${clientId}/sessions/stats`)
+      .then(setStats)
+      .catch(() => setStats(null));
     api(`/trainer/clients/${clientId}/assignments`)
       .then(setAssignments)
       .catch(() => setAssignments([]));
@@ -69,6 +75,8 @@ export default function ClientDetailPage() {
   };
 
   const totalReps = sessions.reduce((sum, s) => sum + (s.totalReps ?? 0), 0);
+  // Reps and form score come from the listed sessions, so say which window they cover.
+  const windowNote = historyDays != null ? ` · last ${historyDays} days` : '';
   const avgScore = chartData.scores.length
     ? Math.round(chartData.scores.reduce((a, b) => a + b, 0) / chartData.scores.length)
     : null;
@@ -82,22 +90,24 @@ export default function ClientDetailPage() {
       {error ? <div className="error-box">{error}</div> : null}
       {historyDays != null ? (
         <PlanNotice plan={planForHigherLimit(entitlements, 'historyDays')} title={`Showing the last ${historyDays} days`}>
-          Older sessions are kept and appear when you upgrade.
+          {stats && stats.totalCompleted > stats.visibleCompleted
+            ? `${stats.totalCompleted - stats.visibleCompleted} older ${stats.totalCompleted - stats.visibleCompleted === 1 ? 'session is' : 'sessions are'} kept and appear when you upgrade.`
+            : 'Older sessions are kept and appear when you upgrade.'}
         </PlanNotice>
       ) : null}
 
       <div className="grid cols-4" style={{ marginBottom: 14 }}>
         <div className="stat-card">
-          <div className="value">{sessions.length}</div>
+          <div className="value">{stats?.totalCompleted ?? sessions.length}</div>
           <div className="label">Completed sessions</div>
         </div>
         <div className="stat-card">
           <div className="value">{totalReps}</div>
-          <div className="label">Total reps / seconds</div>
+          <div className="label">Total reps / seconds{windowNote}</div>
         </div>
         <div className="stat-card">
           <div className="value">{avgScore ?? '--'}</div>
-          <div className="label">Avg form score</div>
+          <div className="label">Avg form score{windowNote}</div>
         </div>
         <div className="stat-card">
           <div className="value">{activeAssignment ? activeAssignment.sessionsCompleted : '--'}</div>

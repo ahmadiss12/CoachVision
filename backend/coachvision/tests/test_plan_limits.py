@@ -399,6 +399,27 @@ class HistoryAndReviewLimitsTest(_PlanLimitsCase):
         self.assertEqual(listed, [old])
         self.assertEqual(client.get(f"/v1/sessions/{old}/feedback", headers=user.headers).status_code, 200)
 
+    def test_session_stats_count_hidden_history(self) -> None:
+        free, other = Account(), Account()
+        _completed_session(free, days_ago=2)
+        _completed_session(free, days_ago=45)
+        _completed_session(other, days_ago=1)
+        _new_session(free, "squat")  # planned, not completed: never counted
+
+        stats = client.get("/v1/sessions/stats", headers=free.headers)
+        self.assertEqual(stats.status_code, 200, stats.text)
+        self.assertEqual(stats.json(), {"totalCompleted": 2, "visibleCompleted": 1, "historyDays": 14})
+        self.assertEqual(len(client.get("/v1/sessions", headers=free.headers).json()), 1)
+
+        free.set(subscription_plan="plus")
+        self.assertEqual(
+            client.get("/v1/sessions/stats", headers=free.headers).json(),
+            {"totalCompleted": 2, "visibleCompleted": 2, "historyDays": None},
+        )
+
+    def test_session_stats_need_login(self) -> None:
+        self.assertEqual(client.get("/v1/sessions/stats").status_code, 401)
+
     def test_unfinished_sessions_are_never_history_locked(self) -> None:
         free = Account()
         session_id = _new_session(free, "squat").json()["id"]
@@ -619,6 +640,24 @@ class TrainerLimitsTest(_PlanLimitsCase):
         self.assertTrue(full["feedback"]["fullReview"])
         self.assertEqual(len(full["feedback"]["topErrors"]), 3)
 
+    def test_client_session_stats_follow_the_trainers_plan(self) -> None:
+        trainer, athlete = Account("trainer"), Account(plan="plus")
+        self.assertEqual(_link(trainer, athlete).status_code, 200)
+        _completed_session(athlete, days_ago=1)
+        _completed_session(athlete, days_ago=40)
+        path = f"/v1/trainer/clients/{athlete.id}/sessions/stats"
+
+        stats = client.get(path, headers=trainer.headers)
+        self.assertEqual(stats.status_code, 200, stats.text)
+        self.assertEqual(stats.json(), {"totalCompleted": 2, "visibleCompleted": 1, "historyDays": 14})
+
+        trainer.set(subscription_plan="pro")
+        self.assertEqual(client.get(path, headers=trainer.headers).json()["visibleCompleted"], 2)
+
+        stranger = Account("trainer", "pro")
+        self.assertEqual(client.get(path, headers=stranger.headers).status_code, 404)
+        self.assertEqual(client.get(path, headers=athlete.headers).status_code, 403)
+
     def test_chat_and_coaching_basics_stay_free(self) -> None:
         trainer, athlete = Account("trainer"), Account()
         self.assertEqual(_link(trainer, athlete).status_code, 200)
@@ -650,6 +689,9 @@ class EarlyAccessUnlocksEverythingTest(_PlanLimitsCase):
 
         old = _completed_session(free, days_ago=300)
         self.assertIn(old, [row["id"] for row in client.get("/v1/sessions", headers=free.headers).json()])
+        stats = client.get("/v1/sessions/stats", headers=free.headers).json()
+        self.assertEqual(stats["visibleCompleted"], stats["totalCompleted"])
+        self.assertIsNone(stats["historyDays"])
         review = client.get(f"/v1/sessions/{old}/feedback", headers=free.headers).json()
         self.assertTrue(review["fullReview"])
         self.assertEqual(len(review["topErrors"]), 3)

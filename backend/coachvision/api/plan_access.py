@@ -19,7 +19,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
-from .schemas import SessionFeedbackResponse
+from .schemas import SessionFeedbackResponse, SessionStatsResponse
 from ..core.entitlements import (
     Entitlements,
     minimum_plan_for_exercise,
@@ -30,6 +30,7 @@ from ..db.models import (
     ProgramAssignment,
     ProgramDay,
     ProgramExercise,
+    Session as WorkoutSession,
     TrainerClient,
     User,
 )
@@ -130,6 +131,26 @@ def history_cutoff(entitlements: Entitlements, now: datetime | None = None) -> d
     if days is None:
         return None
     return (now or datetime.now(timezone.utc)) - timedelta(days=days)
+
+
+def completed_session_stats(
+    db: DbSession, user_id: UUID, entitlements: Entitlements
+) -> SessionStatsResponse:
+    """How many completed workouts ``user_id`` has, and how many of them the
+    plan's history window shows. A count reveals none of the hidden sessions."""
+    cutoff = history_cutoff(entitlements)
+    total = func.count(WorkoutSession.id)
+    visible = total if cutoff is None else total.filter(WorkoutSession.ended_at >= cutoff)
+    total_count, visible_count = db.execute(
+        select(total, visible).where(
+            WorkoutSession.user_id == user_id, WorkoutSession.status == "completed"
+        )
+    ).one()
+    return SessionStatsResponse(
+        total_completed=int(total_count or 0),
+        visible_completed=int(visible_count or 0),
+        history_days=entitlements.definition.history_days,
+    )
 
 
 def is_before_cutoff(moment: datetime | None, cutoff: datetime | None) -> bool:

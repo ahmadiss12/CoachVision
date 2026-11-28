@@ -25,6 +25,7 @@ import {
   createSession,
   endSession,
   getSessionFeedback,
+  getSessionStats,
   listSessions,
   startSession,
 } from '../services/api/sessions';
@@ -151,6 +152,9 @@ export function AppStateProvider({ children }) {
     const [fatigueHistory, setFatigueHistory] = useState([]);
     const [availableExercises, setAvailableExercises] = useState([]);
     const [history, setHistory] = useState([]);
+    // Real totals from the server. `history` only holds the sessions inside the
+    // plan's history window, so counting it would undercount on the free plan.
+    const [sessionStats, setSessionStats] = useState(null);
     const [bodyMetrics, setBodyMetrics] = useState([]);
     const [entitlements, setEntitlements] = useState(UNRESTRICTED_ENTITLEMENTS);
     const userKeyRef = useRef(null);
@@ -192,6 +196,7 @@ export function AppStateProvider({ children }) {
         setLatestFatiguePrediction(null);
         setFatigueHistory([]);
         setHistory([]);
+        setSessionStats(null);
         setEntitlements(UNRESTRICTED_ENTITLEMENTS);
     };
 
@@ -271,12 +276,23 @@ export function AppStateProvider({ children }) {
         }
     };
 
+    // On failure (or a server without the endpoint) the counts fall back to the
+    // loaded history, which is all of it when there is no history window.
+    const refreshSessionStats = async () => {
+        try {
+            setSessionStats(await getSessionStats());
+        } catch {
+            setSessionStats(null);
+        }
+    };
+
     const loadHistory = async () => {
         try {
             const sessions = await listSessions();
             const summaries = sessions.map(summaryFromSession);
             setHistory(summaries);
             setLatestError(null);
+            await refreshSessionStats();
             return summaries;
         } catch (error) {
             if (error?.status === 401) {
@@ -286,6 +302,7 @@ export function AppStateProvider({ children }) {
                     const summaries = sessions.map(summaryFromSession);
                     setHistory(summaries);
                     setLatestError(null);
+                    await refreshSessionStats();
                     return summaries;
                 }
             }
@@ -873,6 +890,7 @@ export function AppStateProvider({ children }) {
             // just completed — so drop any existing copy instead of duplicating
             // the key.
             setHistory((prev) => [summary, ...prev.filter((item) => item.id !== summary.id)]);
+            refreshSessionStats();
             setCurrentSession(null);
             return summary;
         } catch (error) {
@@ -904,6 +922,9 @@ export function AppStateProvider({ children }) {
         currentSession,
         availableExercises,
         history,
+        // Every completed workout, and how many of them the history window hides.
+        sessionCount: sessionStats?.total ?? history.length,
+        hiddenSessionCount: sessionStats ? Math.max(0, sessionStats.total - sessionStats.visible) : 0,
         bodyMetrics,
         latestSummary,
         latestFeedback,

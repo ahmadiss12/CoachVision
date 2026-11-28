@@ -49,7 +49,7 @@ function MiniStat({ icon, label, value, colors }) {
 
 export function HistoryScreen() {
     const router = useRouter();
-    const { history, loadHistory, themeMode } = useAppState();
+    const { history, sessionCount, hiddenSessionCount, loadHistory, themeMode } = useAppState();
     const { can, limits, planForHigherLimit } = usePlan();
     const canExportPdf = can('pdf_report');
     const [isExporting, setIsExporting] = useState(false);
@@ -91,7 +91,9 @@ export function HistoryScreen() {
           showBack
           icon="time-outline"
           title="Workout history"
-          subtitle={`${history.length} saved ${history.length === 1 ? 'session' : 'sessions'}`}
+          subtitle={hiddenSessionCount > 0
+            ? `${history.length} of ${sessionCount} sessions shown`
+            : `${history.length} saved ${history.length === 1 ? 'session' : 'sessions'}`}
           right={
             <Pressable
               disabled={isExporting}

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from .deps import get_current_user
 from .plan_access import (
+    completed_session_stats,
     entitlements_for,
     exercise_access,
     history_cutoff,
@@ -18,7 +19,13 @@ from .plan_access import (
     require_exercise_access,
     trim_feedback,
 )
-from .schemas import CreateSessionRequest, EndSessionRequest, SessionFeedbackResponse, SessionResponse
+from .schemas import (
+    CreateSessionRequest,
+    EndSessionRequest,
+    SessionFeedbackResponse,
+    SessionResponse,
+    SessionStatsResponse,
+)
 from ..db.models import Exercise, ProgramAssignment, Session, SessionFeedback, User
 from ..db.session import get_db
 
@@ -90,6 +97,15 @@ def list_sessions(
         query.order_by(Session.ended_at.desc(), Session.created_at.desc())
     ).all()
     return [SessionResponse.model_validate(row) for row in rows]
+
+
+@router.get("/stats", response_model=SessionStatsResponse)
+def session_stats(
+    db: DbSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> SessionStatsResponse:
+    """Completed-workout totals, including sessions outside the history window."""
+    return completed_session_stats(db, current_user.id, entitlements_for(current_user))
 
 
 @router.get("/{session_id}", response_model=SessionResponse)

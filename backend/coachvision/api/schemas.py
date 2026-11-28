@@ -369,6 +369,18 @@ class EndSessionRequest(BaseModel):
     body_weight_kg: float | None = Field(default=None, ge=20, le=400, alias="bodyWeightKg")
 
 
+class SessionStatsResponse(BaseModel):
+    """Completed-workout counts, so clients can show a real total when the
+    plan's history window hides older sessions."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    total_completed: int = Field(alias="totalCompleted")
+    visible_completed: int = Field(alias="visibleCompleted")
+    # Days of history the caller's plan shows; None means all of it.
+    history_days: int | None = Field(alias="historyDays")
+
+
 class SessionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 

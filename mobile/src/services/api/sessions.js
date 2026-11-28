@@ -62,6 +62,21 @@ export async function getSession(sessionId) {
   return toSessionShape(payload);
 }
 
+function toSessionStatsShape(payload) {
+  return {
+    total: payload.totalCompleted ?? payload.total_completed ?? 0,
+    visible: payload.visibleCompleted ?? payload.visible_completed ?? 0,
+    // Days of history the plan shows; null means all of it.
+    historyDays: payload.historyDays ?? payload.history_days ?? null,
+  };
+}
+
+/** Completed-workout totals, including sessions the plan's history window hides. */
+export async function getSessionStats() {
+  const payload = await apiRequest('/sessions/stats', { auth: true });
+  return toSessionStatsShape(payload);
+}
+
 export async function listSessions() {
   const payload = await apiRequest('/sessions', { auth: true });
   return Array.isArray(payload) ? payload.map(toSessionShape) : [];
