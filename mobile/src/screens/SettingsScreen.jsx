@@ -1,5 +1,5 @@
-import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useState } from 'react';
 import {
     KeyboardAvoidingView,
     Modal,
@@ -37,8 +37,16 @@ export function SettingsScreen() {
         themeMode,
         toggleThemeMode,
         userRole,
+        loadEntitlements,
     } = useAppState();
     const { plan, earlyAccess } = usePlan();
+    // The plan shown here must be current: an admin may have just changed it.
+    useFocusEffect(
+        useCallback(() => {
+            loadEntitlements();
+            // eslint-disable-next-line react-hooks/exhaustive-deps
+        }, []),
+    );
     const canUseWebDashboard = userRole === 'trainer' || userRole === 'admin';
     const colors = getThemeColors(themeMode);
     const bmiCategory = getBmiCategoryLabel(profile?.bmi ?? null);

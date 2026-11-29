@@ -7,6 +7,7 @@ import React, {
     useState,
     useSyncExternalStore,
 } from 'react';
+import { AppState } from 'react-native';
 import { getExerciseMetadata } from '../constants/exercise-metadata';
 import {
   changePassword as requestPasswordChange,
@@ -356,6 +357,22 @@ export function AppStateProvider({ children }) {
             return null;
         }
     };
+
+    // A plan can change while the app is in the background (an admin sets it,
+    // or later a purchase), so check it again whenever the app comes back.
+    const loadEntitlementsRef = useRef(loadEntitlements);
+    loadEntitlementsRef.current = loadEntitlements;
+    useEffect(() => {
+        if (!authUser) {
+            return undefined;
+        }
+        const subscription = AppState.addEventListener('change', (state) => {
+            if (state === 'active') {
+                loadEntitlementsRef.current();
+            }
+        });
+        return () => subscription.remove();
+    }, [authUser]);
 
     useEffect(() => {
         let cancelled = false;
