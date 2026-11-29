@@ -18,7 +18,10 @@ from coachvision.db.base import Base  # noqa: E402
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # The app runs migrations at startup, after uvicorn and the app modules have
+    # created their loggers. fileConfig would otherwise disable all of them,
+    # silencing request logs and error logs for the rest of the process.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 

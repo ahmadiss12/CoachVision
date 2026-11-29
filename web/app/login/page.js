@@ -69,6 +69,10 @@ export default function LoginPage() {
         <button className="btn" type="submit" disabled={isBusy}>
           {isBusy ? 'Signing in…' : 'Sign in'}
         </button>
+        <p className="muted">
+          Forgot your password? Reset it from the CoachVision app: tap <b>Forgot password?</b> on its
+          sign-in screen.
+        </p>
       </form>
     </div>
   );

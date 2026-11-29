@@ -131,6 +131,9 @@ export function SettingsScreen() {
         </Card>
 
         {canUseWebDashboard ? <TrainerDashboardCard /> : null}
+        <Card style={styles.listCard}>
+          <SettingRow icon="lock-closed-outline" label="Change password" value="You stay signed in on this phone" onPress={() => router.push('/(app)/change-password')} colors={colors} isLast/>
+        </Card>
 
         <PrimaryButton icon="log-out-outline" title="Log out" variant="danger" onPress={logout}/>
 

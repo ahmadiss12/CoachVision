@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Link, useRouter } from 'expo-router';
+import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -16,9 +16,12 @@ function hasSavedBodyProfile(user) {
 
 export function LoginScreen() {
     const router = useRouter();
+    const params = useLocalSearchParams();
     const { login, loadCurrentUser, saveGoals, isBusy, latestError, clearError, themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
-    const [email, setEmail] = useState('');
+    // Arriving from a password reset: the email is filled in and a note confirms it worked.
+    const justReset = params?.reset === '1';
+    const [email, setEmail] = useState(params?.email ? String(params.email) : '');
     const [password, setPassword] = useState('');
     const [formError, setFormError] = useState(null);
     const clearFormError = () => {
@@ -77,6 +80,22 @@ export function LoginScreen() {
                     clearFormError();
             }}
           />
+
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => router.push({ pathname: '/(auth)/forgot-password', params: { email: email.trim() } })}
+            hitSlop={8}
+            style={styles.forgotLink}
+          >
+            <Text style={[styles.link, { color: colors.brandAlt }]}>Forgot password?</Text>
+          </Pressable>
+
+          {justReset && !formError && !latestError ? (
+            <View style={[styles.errorBox, { backgroundColor: `${colors.success}18`, borderColor: `${colors.success}55` }]}>
+              <Ionicons name="checkmark-circle-outline" size={18} color={colors.success} />
+              <Text style={[styles.error, { color: colors.success }]}>Password changed. Sign in with your new password.</Text>
+            </View>
+          ) : null}
 
           {formError || latestError ? (
             <View style={[styles.errorBox, { backgroundColor: `${colors.danger}18`, borderColor: `${colors.danger}55` }]}>
@@ -141,6 +160,7 @@ const styles = StyleSheet.create({
     formCard: { gap: 14 },
     caption: { textAlign: 'center', marginTop: 2, fontWeight: '700' },
     link: { fontWeight: '900' },
+    forgotLink: { alignSelf: 'flex-end', marginTop: -4 },
     errorBox: {
         borderWidth: 1,
         borderRadius: 8,
