@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import { getExerciseMetadata } from '../constants/exercise-metadata';
 import {
+  changePassword as requestPasswordChange,
   loginUser,
   logoutUser,
   refreshAuthToken,
@@ -484,6 +485,38 @@ export function AppStateProvider({ children }) {
         }
     };
 
+    /**
+     * Change the password. The server returns fresh tokens for this device and
+     * signs every other device out. Returns { ok, message } like deleteAccount.
+     */
+    const changePassword = async (currentPassword, newPassword) => {
+        setIsBusy(true);
+        const run = () => requestPasswordChange({ currentPassword, newPassword });
+        try {
+            let tokens;
+            try {
+                tokens = await run();
+            } catch (error) {
+                if (error?.status !== 401 || !(await ensureFreshAccessToken())) {
+                    throw error;
+                }
+                tokens = await run();
+            }
+            setTokensEverywhere(tokens);
+            return { ok: true };
+        } catch (error) {
+            if (error?.status === 403) {
+                return { ok: false, message: 'Your current password is incorrect.' };
+            }
+            return {
+                ok: false,
+                message: error?.message || 'Could not change the password. Check your connection.',
+            };
+        } finally {
+            setIsBusy(false);
+        }
+    };
+
     const saveProfile = (payload) => {
         const safeDob = payload.dateOfBirth || '2000-01-01';
         const safeAge = computeAgeFromDob(safeDob);
@@ -882,6 +915,7 @@ export function AppStateProvider({ children }) {
         register,
         logout,
         deleteAccount,
+        changePassword,
         ensureFreshAccessToken,
         loadCurrentUser,
         loadHistory,

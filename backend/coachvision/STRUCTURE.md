@@ -28,7 +28,7 @@ The mobile app currently sends client-side pose landmarks, so the backend can ru
 
 ## Key Modules
 
-- `api/auth.py`: login, register, token refresh.
+- `api/auth.py`: login, register, token refresh, password change and reset.
 - `api/sessions.py`: create, start, end, list sessions.
 - `api/fatigue.py`: fatigue/readiness prediction endpoints.
 - `api/ws_live.py`: realtime session socket.
@@ -37,6 +37,8 @@ The mobile app currently sends client-side pose landmarks, so the backend can ru
 - `services/ws_persistence.py`: saves live workout results.
 - `services/session_feedback_generator.py`: builds post-session coach feedback.
 - `services/fatigue_engine.py`: transparent rule-based readiness engine.
+- `services/password_reset.py`: one-time reset codes (issue, check, email).
+- `services/mailer.py`: outgoing email through Resend or Brevo, or the server log in development.
 
 ## Tests
 

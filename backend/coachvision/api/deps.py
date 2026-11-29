@@ -28,6 +28,10 @@ def get_current_user(
     user = db.get(User, UUID(user_id))
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    # Tokens issued before a password change carry the old fingerprint. Tokens
+    # from before fingerprints existed carry none and stay valid until expiry.
+    if payload.get("pwd") not in (None, user.password_fingerprint):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired")
     return user
 
 

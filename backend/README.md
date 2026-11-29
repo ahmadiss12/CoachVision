@@ -51,6 +51,24 @@ python scripts\smoke_auth.py --base-url http://127.0.0.1:8001 --email test@examp
 
 Expected output ends with `Smoke test passed`.
 
+## Password Reset Emails
+
+`Forgot password?` in the app emails a 6-digit code (valid 15 minutes, 5 tries,
+at most 3 codes per hour).
+
+- Locally the default `EMAIL_PROVIDER=console` prints the email, code included,
+  in the backend window. Nothing is sent.
+- On a deployed server `console` counts as not configured, and the app is told
+  to contact support instead. To send real emails, set these environment variables:
+
+| Variable | Value |
+|---|---|
+| `EMAIL_PROVIDER` | `resend` or `brevo` |
+| `EMAIL_FROM` | Sender, e.g. `CoachVision <noreply@your-domain.com>` |
+| `RESEND_API_KEY` or `BREVO_API_KEY` | The provider's API key |
+
+Both providers are called over HTTPS, which also works where outgoing SMTP is blocked.
+
 ## Notes
 
 - Startup creates missing tables and seeds the supported exercises.

@@ -33,3 +33,24 @@ export function validateRegisterFields({ email, password, confirmPassword }) {
     || (password !== confirmPassword ? 'Passwords do not match.' : null)
   );
 }
+
+export function validateNewPasswordFields({ currentPassword, newPassword, confirmPassword }) {
+  if (currentPassword !== undefined && !currentPassword) {
+    return 'Enter your current password.';
+  }
+  const passwordError = validatePasswordInput(newPassword);
+  if (passwordError) {
+    return passwordError.replace('Password', 'New password');
+  }
+  if (newPassword !== confirmPassword) {
+    return 'New passwords do not match.';
+  }
+  if (currentPassword !== undefined && newPassword === currentPassword) {
+    return 'Choose a new password that is different from your current one.';
+  }
+  return null;
+}
+
+export function validateResetCode(code) {
+  return /^\d{6}$/.test(String(code ?? '').trim()) ? null : 'Enter the 6-digit code from the email.';
+}

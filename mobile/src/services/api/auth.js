@@ -43,3 +43,30 @@ export async function logoutUser() {
     auth: true,
   });
 }
+
+/** Returns a fresh token pair: the server ends every other session. */
+export async function changePassword({ currentPassword, newPassword }) {
+  const payload = await apiRequest('/auth/password/change', {
+    method: 'POST',
+    auth: true,
+    body: { current_password: currentPassword, new_password: newPassword },
+  });
+  return normalizeTokenPair(payload);
+}
+
+/** Emails a 6-digit code if the account exists. The reply is the same either way. */
+export async function requestPasswordReset(email) {
+  const payload = await apiRequest('/auth/password/forgot', {
+    method: 'POST',
+    body: { email },
+  });
+  return payload?.detail ?? '';
+}
+
+export async function resetPassword({ email, code, newPassword }) {
+  const payload = await apiRequest('/auth/password/reset', {
+    method: 'POST',
+    body: { email, code, new_password: newPassword },
+  });
+  return payload?.detail ?? '';
+}

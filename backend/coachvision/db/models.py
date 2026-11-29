@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
@@ -54,6 +55,15 @@ class User(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+
+    @property
+    def password_fingerprint(self) -> str:
+        """Short digest of the current password hash.
+
+        Tokens carry it, so changing or resetting the password invalidates every
+        token issued before, which signs the account out on all other devices.
+        """
+        return hashlib.sha256(self.password_hash.encode()).hexdigest()[:16]
 
 
 class TrainerClient(Base):
@@ -459,3 +469,24 @@ class XpEvent(Base):
     meta: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
 
+
+class PasswordResetCode(Base):
+    """A one-time code emailed to reset a forgotten password.
+
+    Only a keyed hash of the code is stored. A code is spent once used, once a
+    newer code replaces it, or once the password changes.
+    """
+
+    __tablename__ = "password_reset_codes"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
+    )

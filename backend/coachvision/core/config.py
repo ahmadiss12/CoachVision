@@ -16,6 +16,14 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_exp_minutes: int = 30
     refresh_token_exp_days: int = 7
+    # Outgoing email, used for password reset codes. EMAIL_PROVIDER is one of
+    # console (development only: prints emails to the server log), resend or
+    # brevo. Both providers are called over HTTPS.
+    email_provider: str = "console"
+    email_from: str = ""
+    resend_api_key: str = ""
+    brevo_api_key: str = ""
+    support_email: str = "ahmaisma555@gmail.com"
     # Seeded admin account. Outside development the account is only created
     # when BOTH values are explicitly provided via environment variables.
     admin_seed_email: str = "admin@coachvision.test"

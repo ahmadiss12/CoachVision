@@ -29,8 +29,8 @@ def create_access_token(subject: str, extra_claims: Dict[str, Any] | None = None
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
 
-def create_refresh_token(subject: str) -> str:
-    payload: Dict[str, Any] = {"sub": subject, "token_type": "refresh"}
+def create_refresh_token(subject: str, extra_claims: Dict[str, Any] | None = None) -> str:
+    payload: Dict[str, Any] = {"sub": subject, **(extra_claims or {}), "token_type": "refresh"}
     expire_at = datetime.now(timezone.utc) + timedelta(days=settings.refresh_token_exp_days)
     payload["exp"] = expire_at
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
