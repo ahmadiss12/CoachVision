@@ -729,3 +729,30 @@ class EarlyAccessUnlocksEverythingTest(_PlanLimitsCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SessionBreakdownLimitsTest(_PlanLimitsCase):
+    """Opening a past workout from History follows the same plan limits as its review."""
+
+    def test_free_breakdown_is_the_short_review(self) -> None:
+        free = Account()
+        session_id = _completed_session(free, days_ago=1)
+        resp = client.get(f"/v1/sessions/{session_id}/breakdown", headers=free.headers)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        feedback = resp.json()["feedback"]
+        self.assertFalse(feedback["fullReview"])
+        self.assertEqual(len(feedback["topErrors"]), 1)
+
+    def test_free_breakdown_outside_history_is_locked(self) -> None:
+        free = Account()
+        old = _completed_session(free, days_ago=15)
+        resp = client.get(f"/v1/sessions/{old}/breakdown", headers=free.headers)
+        self.assertEqual(resp.status_code, 402)
+        self.assertIn("14 days", resp.json()["detail"])
+
+    def test_plus_breakdown_is_complete(self) -> None:
+        plus = Account(plan="plus")
+        session_id = _completed_session(plus, days_ago=1)
+        feedback = client.get(f"/v1/sessions/{session_id}/breakdown", headers=plus.headers).json()["feedback"]
+        self.assertTrue(feedback["fullReview"])
+        self.assertEqual(len(feedback["topErrors"]), 3)
