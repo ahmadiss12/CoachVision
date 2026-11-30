@@ -13,6 +13,8 @@ export function Input({
     editable = true,
     onChangeText,
     icon,
+    error,
+    hint,
     ...props
 }) {
     const { themeMode } = useAppState();
@@ -23,7 +25,7 @@ export function Input({
       <View style={[
             styles.inputShell,
             {
-                borderColor: isFocused ? palette.brandAlt : palette.border,
+                borderColor: error ? palette.danger : isFocused ? palette.brandAlt : palette.border,
                 backgroundColor: palette.surface,
             },
         ]}>
@@ -40,9 +42,12 @@ export function Input({
           onChangeText={onChangeText}
           onFocus={() => setIsFocused(true)}
           onBlur={() => setIsFocused(false)}
+          accessibilityLabel={label}
+          accessibilityHint={error || hint}
           {...props}
         />
       </View>
+      {error ? (<Text style={[styles.message, { color: palette.danger }]}>{error}</Text>) : hint ? (<Text style={[styles.message, { color: palette.textSecondary }]}>{hint}</Text>) : null}
     </View>);
 }
 const styles = StyleSheet.create({
@@ -57,6 +62,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         gap: 10,
     },
+    message: { fontSize: 13, fontWeight: '600', lineHeight: 18 },
     input: {
         flex: 1,
         paddingVertical: 12,

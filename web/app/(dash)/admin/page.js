@@ -107,7 +107,7 @@ export default function AdminPage() {
         </div>
       ) : null}
 
-      <div className="card" style={{ padding: 0 }}>
+      <div className="card" style={{ padding: 0 }} tabIndex={0} role="region" aria-label="Users">
         <div style={{ padding: 14, borderBottom: '1px solid var(--border)' }}>
           <input
             className="input"

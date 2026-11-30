@@ -110,6 +110,7 @@ function fatigueColor(level, colors) {
 }
 
 function FatigueOutlook({ prediction, summary, colors }) {
+    const [showDetails, setShowDetails] = useState(false);
     const exerciseId = summary?.exerciseId ?? summary?.exerciseName;
     const meta = getExerciseMetadata(exerciseId);
     const unitName = meta.measurementType === 'hold' ? 'seconds' : 'reps';
@@ -144,6 +145,20 @@ function FatigueOutlook({ prediction, summary, colors }) {
           <OutlookBox icon="flag-outline" label={`Next ${unitName}`} value={plan.targetReps} color={colors.success} colors={colors} />
         </View>
         <Text style={[styles.note, { color: colors.textSecondary }]}>{prediction.recommendation}</Text>
+        <Pressable
+          onPress={() => setShowDetails((open) => !open)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showDetails }}
+          hitSlop={8}
+          style={styles.detailsToggle}
+        >
+          <Text style={[styles.detailsToggleText, { color: colors.brandAlt }]}>
+            {showDetails ? 'Hide details' : 'Why this outlook?'}
+          </Text>
+          <Ionicons name={showDetails ? 'chevron-up' : 'chevron-down'} size={16} color={colors.brandAlt} />
+        </Pressable>
+        {showDetails ? (
+        <>
         <View style={styles.loadMiniRow}>
           <MiniPill icon="repeat-outline" text={`Recent ${unitName}: ${snapshot.reps_7d ?? 0}`} colors={colors} />
           <MiniPill icon="calendar-outline" text={`Sessions: ${snapshot.sessions_7d ?? 0}`} colors={colors} />
@@ -156,12 +171,17 @@ function FatigueOutlook({ prediction, summary, colors }) {
             {factors.map((factor) => (
               <View key={factor.key} style={[styles.factorItem, { backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}>
                 <Text style={[styles.factorTitle, { color: colors.textPrimary }]}>
-                  {factor.label} ({factor.impact > 0 ? '+' : ''}{factor.impact})
+                  {factor.label}
+                  <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>
+                    {factor.impact > 0 ? ' · helps' : ' · lowers readiness'}
+                  </Text>
                 </Text>
                 <Text style={[styles.factorText, { color: colors.textSecondary }]}>{factor.detail}</Text>
               </View>
             ))}
           </View>
+        ) : null}
+        </>
         ) : null}
       </Card>
     );
@@ -188,7 +208,7 @@ function MiniPill({ icon, text, colors }) {
     );
 }
 
-function MistakeSummary({ feedback, colors }) {
+function MistakeSummary({ feedback, colors, hideSummary = false }) {
     if (!feedback) {
         return (
           <Card style={styles.card}>
@@ -202,7 +222,7 @@ function MistakeSummary({ feedback, colors }) {
     return (
       <Card style={styles.card}>
         <SectionTitle icon="clipboard-outline" title="Form review" colors={colors} />
-        <Text style={[styles.note, { color: colors.textSecondary }]}>{feedback.summaryText}</Text>
+        {hideSummary ? null : <Text style={[styles.note, { color: colors.textSecondary }]}>{feedback.summaryText}</Text>}
 
         {hasIssues ? (
           <View style={styles.issueList}>
@@ -293,12 +313,16 @@ export function SessionSummaryScreen() {
                 </View>
                 <View style={[styles.coachNote, { backgroundColor: colors.surfaceAlt }]}>
                   <Ionicons name="chatbubble-ellipses-outline" size={18} color={colors.brandAlt} />
-                  <Text style={[styles.note, { color: colors.textSecondary }]}>Coach note: {latestSummary.notes}</Text>
+                  <Text style={[styles.note, { color: colors.textSecondary }]}>{latestSummary.notes}</Text>
                 </View>
               </Card>
 
               <FatigueOutlook prediction={fatiguePrediction} summary={latestSummary} colors={colors} />
-              <MistakeSummary feedback={latestFeedback ?? latestSummary.feedback} colors={colors} />
+              <MistakeSummary
+                feedback={latestFeedback ?? latestSummary.feedback}
+                hideSummary={(latestFeedback ?? latestSummary.feedback)?.summaryText === latestSummary.notes}
+                colors={colors}
+              />
             </>
           )}
 
@@ -310,6 +334,8 @@ export function SessionSummaryScreen() {
 }
 
 const styles = StyleSheet.create({
+    detailsToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 32 },
+    detailsToggleText: { fontSize: 14, fontWeight: '800' },
     safe: { flex: 1 },
     container: { padding: 20, gap: 12, paddingBottom: 32 },
     card: { gap: 12 },

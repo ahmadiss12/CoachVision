@@ -78,6 +78,7 @@ export function WorkoutSetupScreen() {
     const colors = getThemeColors(themeMode);
     const preferredDifficulty = workoutPreferences?.difficulty || 'beginner';
     const [selectedExercise, setSelectedExercise] = useState(null);
+    const [showReadinessDetails, setShowReadinessDetails] = useState(false);
     const [difficulty, setDifficulty] = useState(preferredDifficulty);
     const [targetReps, setTargetReps] = useState(10);
     const [sleepHours, setSleepHours] = useState(7.5);
@@ -309,7 +310,8 @@ export function WorkoutSetupScreen() {
               </View>))}
           </View>
           {latestError ? <Text style={[styles.error, { color: colors.danger }]}>{latestError}</Text> : null}
-        </ScrollView>) : (<ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        </ScrollView>) : (<>
+        <ScrollView style={styles.fill} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <Pressable onPress={() => setSelectedExercise(null)} style={styles.backRow}>
             <Ionicons name="chevron-back" size={22} color={colors.brandAlt}/>
             <Text style={[styles.backText, { color: colors.brandAlt }]}>Change workout</Text>
@@ -338,7 +340,7 @@ export function WorkoutSetupScreen() {
                 <Text style={[styles.scoreValue, { color: colors.brandAlt }]}>
                   {activeFatiguePrediction?.readinessScore ?? '--'}
                 </Text>
-                <Text style={[styles.scoreLabel, { color: colors.textSecondary }]}>ready</Text>
+                <Text style={[styles.scoreLabel, { color: colors.textSecondary }]}>readiness</Text>
               </View>
             </View>
 
@@ -380,6 +382,19 @@ export function WorkoutSetupScreen() {
                 <Text style={[styles.recommendationText, { color: colors.textSecondary }]}>
                   {activeFatiguePrediction.recommendation}
                 </Text>
+                <Pressable
+                  onPress={() => setShowReadinessDetails((open) => !open)}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showReadinessDetails }}
+                  hitSlop={8}
+                  style={styles.detailsToggle}
+                >
+                  <Text style={[styles.detailsToggleText, { color: colors.brandAlt }]}>
+                    {showReadinessDetails ? 'Hide details' : 'Why this suggestion?'}
+                  </Text>
+                  <Ionicons name={showReadinessDetails ? 'chevron-up' : 'chevron-down'} size={16} color={colors.brandAlt} />
+                </Pressable>
+                {showReadinessDetails ? (
                 <View style={styles.loadRow}>
                   <View style={[styles.loadBox, { backgroundColor: colors.surfaceAlt }]}>
                     <Text style={[styles.loadValue, { color: colors.textPrimary }]}>
@@ -408,6 +423,7 @@ export function WorkoutSetupScreen() {
                     </View>
                   ) : null}
                 </View>
+                ) : null}
               </>
             ) : null}
 
@@ -469,13 +485,21 @@ export function WorkoutSetupScreen() {
             })}
           </View>
 
-          <PrimaryButton icon="videocam-outline" title="Start live session" onPress={begin}/>
+        </ScrollView>
+        {/* Start stays in reach while the person adjusts the check above. */}
+        <View style={[styles.startBar, { backgroundColor: colors.background, borderTopColor: colors.border }]}>
           {latestError ? <Text style={[styles.error, { color: colors.danger }]}>{latestError}</Text> : null}
-        </ScrollView>)}
+          <PrimaryButton icon="videocam-outline" title="Start live session" onPress={begin}/>
+        </View>
+        </>)}
     </SafeAreaView>);
 }
 const styles = StyleSheet.create({
     safe: { flex: 1 },
+    fill: { flex: 1 },
+    startBar: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16, borderTopWidth: 1, gap: 8 },
+    detailsToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 32 },
+    detailsToggleText: { fontSize: 14, fontWeight: '800' },
     exerciseRoot: { flexGrow: 1 },
     scrollContent: { padding: 20, paddingBottom: 32, gap: 16 },
     gridOuter: {},

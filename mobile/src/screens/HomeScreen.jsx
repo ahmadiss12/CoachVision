@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { IconBadge } from '@/src/components/IconBadge';
@@ -57,6 +57,7 @@ export function HomeScreen() {
     const router = useRouter();
     const { authUser, history, latestSummary, profile, goals, bodyMetrics, themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
+    const [hasCoachPlan, setHasCoachPlan] = useState(false);
     const userLabel = authUser?.email ? authUser.email.split('@')[0] : 'athlete';
     const recentScore = latestSummary?.score ?? 0;
     const recentReps = latestSummary?.reps ?? 0;
@@ -85,7 +86,7 @@ export function HomeScreen() {
           subtitle="A quick view of readiness, progress, and your next move."
         />
 
-        <TodayPlanCard colors={colors} />
+        <TodayPlanCard colors={colors} onPlanChange={setHasCoachPlan} />
 
         <Card style={[styles.heroCard, { backgroundColor: colors.surface }]}>
           <View style={styles.heroTop}>
@@ -102,10 +103,21 @@ export function HomeScreen() {
           <View style={[styles.progressTrack, { backgroundColor: colors.surfaceAlt }]}>
             <View style={[styles.progressFill, { width: `${weeklyProgress * 100}%`, backgroundColor: colors.brandAlt }]} />
           </View>
-          <View style={styles.heroActions}>
-            <PrimaryButton icon="play-circle-outline" title="Start workout" onPress={() => router.push('/(app)/workout-setup')} style={styles.heroButton}/>
-            <PrimaryButton icon="time-outline" title="History" variant="secondary" onPress={() => router.push('/(app)/history')} style={styles.heroButton}/>
-          </View>
+          {hasCoachPlan ? (
+            <PrimaryButton icon="time-outline" title="Workout history" variant="secondary" onPress={() => router.push('/(app)/history')}/>
+          ) : (
+            <View style={styles.heroActions}>
+              <PrimaryButton icon="play-circle-outline" title="Start workout" onPress={() => router.push('/(app)/workout-setup')} style={styles.heroButton}/>
+              <Pressable
+                onPress={() => router.push('/(app)/history')}
+                accessibilityRole="button"
+                accessibilityLabel="Workout history"
+                style={({ pressed }) => [styles.iconButton, { backgroundColor: colors.surfaceAlt, borderColor: colors.border, opacity: pressed ? 0.85 : 1 }]}
+              >
+                <Ionicons name="time-outline" size={22} color={colors.textPrimary} />
+              </Pressable>
+            </View>
+          )}
         </Card>
 
         <View style={styles.metricGrid}>
@@ -155,6 +167,7 @@ export function HomeScreen() {
           <PrimaryButton icon="analytics-outline" title="Update body data" variant="secondary" onPress={() => router.push('/(app)/body-progress')}/>
         </Card>
 
+        {hasCoachPlan ? null : (
         <Card style={styles.sectionCard}>
           <SectionTitle icon="sparkles-outline" title="Suggested training" colors={colors} />
           <Text style={[styles.sectionNote, { color: colors.textSecondary }]}>
@@ -165,6 +178,7 @@ export function HomeScreen() {
           ))}
           <PrimaryButton icon="arrow-forward-circle-outline" iconPosition="right" title="Start now" onPress={() => router.push('/(app)/workout-setup')}/>
         </Card>
+        )}
       </ScrollView>
     </SafeAreaView>);
 }
@@ -238,6 +252,14 @@ const styles = StyleSheet.create({
     progressFill: { height: '100%', borderRadius: 8 },
     heroActions: { flexDirection: 'row', gap: 10 },
     heroButton: { flex: 1 },
+    iconButton: {
+        width: 48,
+        height: 48,
+        borderRadius: 8,
+        borderWidth: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
     metricGrid: { gap: 10 },
     metricRow: { flexDirection: 'row', gap: 10 },
     sectionCard: { gap: 12 },

@@ -1,17 +1,24 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card } from '@/src/components/Card';
+import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { getTodayPlan } from '@/src/services/api/programs';
 import { useAppState } from '@/src/state/app-state';
 
 const LEVEL_TONES = { low: 'success', moderate: 'warning', high: 'danger' };
 
-export function TodayPlanCard({ colors }) {
+export function TodayPlanCard({ colors, onPlanChange }) {
     const router = useRouter();
     const { ensureFreshAccessToken } = useAppState();
     const [plan, setPlan] = useState(null);
+    const hasActivePlan = Boolean(plan?.hasPlan);
+
+    // Home hides its own suggestions while a coach's plan is the thing to do today.
+    useEffect(() => {
+        onPlanChange?.(hasActivePlan);
+    }, [hasActivePlan, onPlanChange]);
 
     const load = useCallback(async () => {
         try {
@@ -43,6 +50,17 @@ export function TodayPlanCard({ colors }) {
     }
 
     const levelColor = (level) => colors[LEVEL_TONES[level] ?? 'warning'] ?? colors.brandAlt;
+    const startExercise = (item) =>
+        router.push({
+            pathname: '/(app)/workout-setup',
+            params: {
+                exerciseId: item.exerciseId,
+                targetReps: String(item.adjustedReps),
+                externalLoadKg: item.externalLoadKg != null ? String(item.externalLoadKg) : undefined,
+                assignmentId: plan.assignmentId ?? undefined,
+            },
+        });
+    const firstExercise = plan.restDay ? null : plan.exercises[0];
 
     return (
       <Card style={styles.card}>
@@ -73,17 +91,9 @@ export function TodayPlanCard({ colors }) {
             return (
               <Pressable
                 key={item.exerciseId}
-                onPress={() =>
-                  router.push({
-                    pathname: '/(app)/workout-setup',
-                    params: {
-                      exerciseId: item.exerciseId,
-                      targetReps: String(item.adjustedReps),
-                      externalLoadKg: item.externalLoadKg != null ? String(item.externalLoadKg) : undefined,
-                      assignmentId: plan.assignmentId ?? undefined,
-                    },
-                  })
-                }
+                onPress={() => startExercise(item)}
+                accessibilityRole="button"
+                accessibilityLabel={`Start ${item.exerciseName}, ${item.adjustedSets} sets of ${item.adjustedReps}. Readiness ${item.readinessScore}.`}
                 style={[styles.exerciseRow, { borderTopColor: colors.border }]}
               >
                 <View style={styles.exerciseCopy}>
@@ -109,7 +119,7 @@ export function TodayPlanCard({ colors }) {
                   <Text style={[styles.readinessValue, { color: levelColor(item.fatigueLevel) }]}>
                     {item.readinessScore}
                   </Text>
-                  <Text style={[styles.readinessLabel, { color: colors.textSecondary }]}>ready</Text>
+                  <Text style={[styles.readinessLabel, { color: colors.textSecondary }]}>readiness</Text>
                 </View>
                 <Ionicons name="play-circle-outline" size={26} color={colors.brandAlt} />
               </Pressable>
@@ -118,6 +128,13 @@ export function TodayPlanCard({ colors }) {
         )}
         {plan.dayNotes ? (
           <Text style={[styles.dayNotes, { color: colors.textSecondary }]}>{plan.dayNotes}</Text>
+        ) : null}
+        {firstExercise ? (
+          <PrimaryButton
+            icon="play-circle-outline"
+            title={`Start with ${firstExercise.exerciseName}`}
+            onPress={() => startExercise(firstExercise)}
+          />
         ) : null}
       </Card>
     );

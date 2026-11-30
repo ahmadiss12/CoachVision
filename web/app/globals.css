@@ -109,8 +109,144 @@ button {
 
 .main {
   flex: 1;
+  min-width: 0;
   padding: 28px 32px 60px;
   max-width: 1200px;
+}
+
+.sidebar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.menu-button {
+  display: none;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+/* Messages: list and conversation side by side; one at a time on phones. */
+.messages-grid {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 14px;
+  min-height: 480px;
+}
+
+.conversation-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  color: inherit;
+  font: inherit;
+}
+
+.back-to-list {
+  display: none;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-weight: 800;
+  padding: 0 0 8px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+@media (max-width: 768px) {
+  .shell {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    width: 100%;
+    height: auto;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    padding: 10px 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sidebar .logo {
+    padding: 0;
+  }
+
+  .menu-button {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .sidebar-nav {
+    display: none;
+    padding-top: 10px;
+  }
+
+  .sidebar.open .sidebar-nav {
+    display: flex;
+  }
+
+  .nav-link {
+    min-height: 44px;
+  }
+
+  .main {
+    padding: 20px 16px 48px;
+  }
+
+  .row.between {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .grid.cols-2 {
+    grid-template-columns: 1fr;
+  }
+
+  /* Wide tables scroll inside their card instead of widening the page. */
+  .card:has(> table) {
+    overflow-x: auto;
+  }
+
+  .card > table {
+    min-width: 560px;
+  }
+
+  .messages-grid {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  /* !important: the pane sets display:flex inline. */
+  .messages-grid.has-active .conversation-list,
+  .messages-grid:not(.has-active) .conversation-pane {
+    display: none !important;
+  }
+
+  .messages-grid .conversation-pane {
+    min-height: 70vh;
+  }
+
+  .back-to-list {
+    display: block;
+  }
 }
 
 /* ---------- Typography ---------- */

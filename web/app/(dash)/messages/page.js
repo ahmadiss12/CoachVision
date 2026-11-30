@@ -96,15 +96,18 @@ export default function MessagesPage() {
       <p className="page-subtitle">Chat with your linked clients — delivered instantly.</p>
       {error ? <div className="error-box">{error}</div> : null}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: 14, minHeight: 480 }}>
-        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+      <div className={`messages-grid ${activePartner ? 'has-active' : ''}`}>
+        <div className="card conversation-list" style={{ padding: 0, overflow: 'hidden' }}>
           {conversations.length === 0 ? (
             <p className="empty">No conversations yet — link a client first.</p>
           ) : (
             conversations.map((conversation) => (
-              <div
+              <button
+                type="button"
                 key={conversation.partnerId}
+                className="conversation-item"
                 onClick={() => openConversation(conversation)}
+                aria-current={activePartner?.partnerId === conversation.partnerId ? 'true' : undefined}
                 style={{
                   padding: '12px 14px',
                   cursor: 'pointer',
@@ -122,12 +125,12 @@ export default function MessagesPage() {
                 <div className="muted" style={{ fontSize: 12, marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {conversation.lastMessage || 'No messages yet'}
                 </div>
-              </div>
+              </button>
             ))
           )}
         </div>
 
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', padding: 0 }}>
+        <div className="card conversation-pane" style={{ display: 'flex', flexDirection: 'column', padding: 0, minWidth: 0 }}>
           {!activePartner ? (
             <p className="empty" style={{ margin: 'auto' }}>
               Select a conversation to start chatting.
@@ -135,6 +138,9 @@ export default function MessagesPage() {
           ) : (
             <>
               <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)', fontWeight: 900, textTransform: 'capitalize' }}>
+                <button type="button" className="back-to-list" onClick={() => setActivePartner(null)}>
+                  ‹ All conversations
+                </button>
                 {activePartner.partnerName}
                 <span className="muted" style={{ fontWeight: 700 }}> · {activePartner.partnerRole}</span>
               </div>
@@ -168,6 +174,8 @@ export default function MessagesPage() {
               <form onSubmit={send} style={{ display: 'flex', gap: 8, padding: 12, borderTop: '1px solid var(--border)' }}>
                 <input
                   className="input"
+                  aria-label={`Message ${activePartner.partnerName}`}
+                  style={{ flex: 1, minWidth: 0 }}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   placeholder="Write a message…"

@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
+import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { changeUserRole, deleteUser, getPlatformStats, listAllUsers } from '@/src/services/api/admin';
 import { useAppState } from '@/src/state/app-state';
@@ -175,6 +176,7 @@ export function AdminUsersScreen() {
           <Card style={styles.emptyCard}>
             <Ionicons name="cloud-offline-outline" size={28} color={colors.danger} />
             <Text style={[styles.empty, { color: colors.danger }]}>{error}</Text>
+            <PrimaryButton icon="refresh-outline" title="Try again" variant="secondary" onPress={refresh} style={styles.retryButton}/>
           </Card>
         ) : (
           <FlatList
@@ -226,6 +228,7 @@ function StatPill({ icon, label, value, colors, tint }) {
 }
 
 const styles = StyleSheet.create({
+    retryButton: { alignSelf: 'stretch', marginTop: 4 },
     safe: { flex: 1 },
     container: { flex: 1, padding: 20, gap: 14 },
     statsRow: { flexDirection: 'row', gap: 8 },

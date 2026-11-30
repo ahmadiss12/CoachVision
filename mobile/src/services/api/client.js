@@ -41,6 +41,10 @@ async function parseResponse(response) {
   return text;
 }
 
+// Shown instead of the browser's raw "Failed to fetch" / "Network request failed".
+export const NETWORK_ERROR_MESSAGE = "Can't reach CoachVision. Check your internet connection and try again.";
+const SERVER_ERROR_MESSAGE = 'CoachVision is having trouble right now. Try again in a minute.';
+
 function getErrorMessage(payload, fallback) {
   if (!payload) {
     return fallback;
@@ -74,16 +78,24 @@ export async function apiRequest(path, options = {}) {
     requestHeaders.Authorization = `Bearer ${authTokens.accessToken}`;
   }
 
-  const response = await fetch(buildApiUrl(path), {
-    method,
-    headers: requestHeaders,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-    signal,
-  });
+  let response;
+  try {
+    response = await fetch(buildApiUrl(path), {
+      method,
+      headers: requestHeaders,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw err;
+    }
+    throw new ApiError(NETWORK_ERROR_MESSAGE, 0, null);
+  }
 
   const payload = await parseResponse(response);
   if (!response.ok) {
-    const fallback = `Request failed (${response.status})`;
+    const fallback = response.status >= 500 ? SERVER_ERROR_MESSAGE : `Request failed (${response.status})`;
     throw new ApiError(getErrorMessage(payload, fallback), response.status, payload);
   }
   return payload;

@@ -384,9 +384,18 @@ def _compose_summary(
             return "No hold time was recorded for this session."
         return "No reps were recorded for this session."
     if not counts:
+        done = f"{total_reps} {'second' if is_hold else 'rep'}{'' if total_reps == 1 else 's'}"
+        if rating <= 0:
+            # Nothing could be scored (camera lost the body): don't praise an unscored set.
+            return (
+                f"{done} recorded, but we couldn't score your form this time. "
+                "Keep your whole body in the camera view."
+            )
+        if rating < 70:
+            return f"{done} with no specific mistake flagged; overall score {rating}/100. Slow down and control each rep."
         if is_hold:
-            return f"Solid hold - {total_reps} second(s) of tracked position. Keep building time under control."
-        return f"Solid session — {total_reps} rep(s) with no major issues flagged. Keep it up."
+            return f"Solid hold: {done} of tracked position. Keep building time under control."
+        return f"Solid session: {done} with no major issues flagged. Keep it up."
     top = sorted_codes[0]
     label = labels.get(top, _meta_for_code(top)["label"])[:100]
     parts = [

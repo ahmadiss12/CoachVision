@@ -87,7 +87,7 @@ async def login(request: Request, db: Session = Depends(get_db)) -> TokenPair:
 
     user = db.scalar(select(User).where(User.email == email))
     if not user or not verify_password(password, user.password_hash):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Email or password is incorrect.")
 
     return issue_tokens(user)
 

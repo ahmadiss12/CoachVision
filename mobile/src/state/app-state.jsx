@@ -536,9 +536,7 @@ export function AppStateProvider({ children }) {
         };
         setProfile(nextProfile);
         if (authUser) {
-            const nameFromEmail = authUser.email?.split('@')[0] || 'CoachVision User';
             updateCurrentUser({
-                display_name: nameFromEmail,
                 avatar_url: payload.avatarUri ?? null,
                 date_of_birth: safeDob,
                 height_cm: safeHeightCm,

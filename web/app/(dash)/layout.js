@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
 
 const TRAINER_LINKS = [
@@ -18,6 +18,12 @@ export default function DashLayout({ children }) {
   const router = useRouter();
   const pathname = usePathname();
   const { user, isLoading, logout } = useAuth();
+  // Phone widths: the sidebar becomes a top bar and the links open from a menu button.
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
     if (isLoading) return;
@@ -37,10 +43,22 @@ export default function DashLayout({ children }) {
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <div className="logo">
-          Coach<span>Vision</span>
+      <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
+        <div className="sidebar-top">
+          <div className="logo">
+            Coach<span>Vision</span>
+          </div>
+          <button
+            type="button"
+            className="menu-button"
+            aria-expanded={menuOpen}
+            aria-controls="dash-nav"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            {menuOpen ? 'Close' : 'Menu'}
+          </button>
         </div>
+        <nav id="dash-nav" className="sidebar-nav" aria-label="Dashboard">
         {links.map((link) => (
           <Link
             key={link.href}
@@ -68,6 +86,7 @@ export default function DashLayout({ children }) {
         >
           Sign out
         </button>
+        </nav>
       </aside>
       <main className="main">{children}</main>
     </div>
