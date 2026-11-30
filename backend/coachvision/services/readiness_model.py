@@ -178,9 +178,9 @@ def predict_readiness(
 
     level = _level_for(v2_score)
     recommendations = {
-        "low": "Readiness looks solid. You can run your planned session; keep usual rest and technique cues.",
-        "moderate": "Reduce planned sets or reps by about 10–15%, extend rest slightly, and stop if form degrades.",
-        "high": "Favor a light or mobility-focused day, or switch to an easier variation until recovery improves.",
+        "low": "You're ready. Do your planned workout with your usual rests.",
+        "moderate": "You're a bit tired. Do a few reps less, rest a little longer, and stop if your form slips.",
+        "high": "You're tired. Keep it light today: fewer reps, an easier exercise, or a rest day.",
     }
     snapshot = dict(snapshot)
     snapshot["rule_v1_score"] = rule.readiness_score

@@ -91,3 +91,8 @@ export async function getSessionFeedback(sessionId) {
   const payload = await apiRequest(`/sessions/${sessionId}/feedback`, { auth: true });
   return toFeedbackShape(payload);
 }
+
+/** Full review of one of your own finished workouts (same breakdown a coach sees). */
+export async function getMySessionBreakdown(sessionId) {
+  return apiRequest(`/sessions/${sessionId}/breakdown`, { auth: true });
+}

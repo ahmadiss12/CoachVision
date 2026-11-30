@@ -327,7 +327,7 @@ export function WorkoutSetupScreen() {
           <View style={[styles.readinessCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.readinessHeader}>
               <View>
-                <Text style={[styles.panelTitle, { color: colors.textPrimary }]}>Fatigue check</Text>
+                <Text style={[styles.panelTitle, { color: colors.textPrimary }]}>How you feel today</Text>
                 <Text style={[styles.panelHint, { color: colors.textSecondary }]}>
                   {isCheckingReadiness
                     ? 'Updating automatically...'

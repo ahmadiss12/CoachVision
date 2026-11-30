@@ -53,6 +53,18 @@ function buildSuggestedPlan(input) {
     };
 }
 
+// Status in words so it does not depend on color (WCAG 1.4.1).
+function describeWeightGoal(kgAboveTarget) {
+    if (kgAboveTarget === null || !Number.isFinite(kgAboveTarget)) {
+        return 'Not set';
+    }
+    if (Math.abs(kgAboveTarget) <= 0.5) {
+        return 'On target';
+    }
+    const kg = Math.abs(kgAboveTarget);
+    return kgAboveTarget > 0 ? `${kg} kg above target` : `${kg} kg below target`;
+}
+
 export function HomeScreen() {
     const router = useRouter();
     const { authUser, history, latestSummary, profile, goals, bodyMetrics, themeMode } = useAppState();
@@ -135,15 +147,17 @@ export function HomeScreen() {
           <SectionTitle icon="flag-outline" title="Goals snapshot" colors={colors} />
           <InfoLine
             icon="scale-outline"
-            label="Target weight left"
-            value={targetWeightLeft === null ? '--' : `${targetWeightLeft > 0 ? '+' : ''}${targetWeightLeft} kg`}
-            tone={targetWeightLeft !== null && targetWeightLeft > 0 ? colors.warning : colors.success}
+            label="Target weight"
+            value={describeWeightGoal(targetWeightLeft)}
+            tone={targetWeightLeft !== null && Math.abs(targetWeightLeft) > 0.5 ? colors.textPrimary : colors.success}
             colors={colors}
           />
           <InfoLine
             icon="calendar-outline"
-            label="Weekly progress"
-            value={`${recentSessions}/${weeklyTarget} sessions`}
+            label="This week"
+            value={recentSessions >= weeklyTarget
+                ? `${recentSessions} of ${weeklyTarget} workouts · goal reached`
+                : `${recentSessions} of ${weeklyTarget} workouts`}
             tone={recentSessions >= weeklyTarget ? colors.success : colors.brandAlt}
             colors={colors}
           />

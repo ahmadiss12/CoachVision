@@ -8,7 +8,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
 from .deps import get_current_user
-from .schemas import CreateSessionRequest, EndSessionRequest, SessionFeedbackResponse, SessionResponse
+from .reports import build_session_breakdown
+from .schemas import (
+    CreateSessionRequest,
+    DailyReportSessionResponse,
+    EndSessionRequest,
+    SessionFeedbackResponse,
+    SessionResponse,
+)
 from ..db.models import Exercise, ProgramAssignment, Session, SessionFeedback, User
 from ..db.session import get_db
 
@@ -78,6 +85,19 @@ def get_session(
     if not session or session.user_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
     return SessionResponse.model_validate(session)
+
+
+@router.get("/{session_id}/breakdown", response_model=DailyReportSessionResponse)
+def get_session_breakdown(
+    session_id: UUID,
+    db: DbSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> DailyReportSessionResponse:
+    """The athlete's own view of a finished workout: the same breakdown a coach sees."""
+    session = db.get(Session, session_id)
+    if not session or session.user_id != current_user.id or session.status != "completed":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    return build_session_breakdown(db, session)
 
 
 @router.get("/{session_id}/feedback", response_model=SessionFeedbackResponse)

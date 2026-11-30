@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '../components/Card';
 import { Input } from '../components/Input';
 import { PrimaryButton } from '../components/PrimaryButton';
+import { LEGAL_PAGES, openLegalPage } from '../services/legal-pages';
 import { validateRegisterFields } from '../services/validation/auth-form';
 import { useAppState } from '../state/app-state';
 import { getThemeColors } from '../theme/colors';
@@ -120,6 +121,17 @@ export function RegisterScreen() {
             onPress={handleRegister}
             disabled={isBusy || mismatch}
           />
+          <Text style={[styles.consent, { color: colors.textSecondary }]}>
+            CoachVision is free to use. By creating an account you agree to our{' '}
+            <Text
+              accessibilityRole="link"
+              onPress={() => openLegalPage(LEGAL_PAGES.privacy)}
+              style={[styles.link, { color: colors.brandAlt }]}
+            >
+              Privacy Policy
+            </Text>
+            .
+          </Text>
         </Card>
 
         <Text style={[styles.caption, { color: colors.textSecondary }]}>
@@ -158,6 +170,7 @@ function InlineError({ message, colors }) {
 }
 
 const styles = StyleSheet.create({
+    consent: { fontSize: 13, lineHeight: 19, textAlign: 'center' },
     safe: { flex: 1 },
     container: { flexGrow: 1, padding: 20, gap: 18, justifyContent: 'center' },
     header: { gap: 8 },

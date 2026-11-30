@@ -352,9 +352,10 @@ def today_plan(
         note = None
         if factor < 1.0:
             # Name the fatigue level as fatigue; readiness is the score (low readiness = high fatigue).
+            feeling = "you're very tired" if prediction.fatigue_level == "high" else "you're a bit tired"
             note = (
-                f"Lowered from {item.target_sets}×{item.target_reps} because your fatigue is "
-                f"{prediction.fatigue_level} today (readiness {prediction.readiness_score}/100)."
+                f"Lowered from {item.target_sets}×{item.target_reps} because {feeling} today "
+                f"(readiness {prediction.readiness_score}/100)."
             )
 
         exercise_row = exercises_by_id.get(item.exercise_id)

@@ -1,18 +1,27 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { getExerciseMetadata } from '@/src/constants/exercise-metadata';
+import { isScored } from '@/src/services/fatigue-plan';
 import { exportDailyReportPdf } from '@/src/services/reports/daily-report-pdf';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
 
-function HistoryItem({ item, colors }) {
+function HistoryItem({ item, colors, onOpen }) {
     const meta = getExerciseMetadata(item.exerciseId ?? item.exerciseName);
     const primaryLabel = meta.measurementType === 'hold' ? 'sec' : 'reps';
-    return (<Card style={styles.item}>
+    const scored = isScored(item.score);
+    return (<Pressable
+      onPress={onOpen}
+      accessibilityRole="button"
+      accessibilityLabel={`${item.exerciseName}, ${new Date(item.endedAt).toLocaleString()}. Open the full review.`}
+      style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
+    >
+    <Card style={styles.item}>
       <View style={styles.itemHeader}>
         <View style={[styles.itemIcon, { backgroundColor: `${colors.brandAlt}22` }]}>
           <Ionicons name="barbell-outline" size={20} color={colors.brandAlt} />
@@ -22,8 +31,8 @@ function HistoryItem({ item, colors }) {
           <Text style={[styles.itemDate, { color: colors.textSecondary }]}>{new Date(item.endedAt).toLocaleString()}</Text>
         </View>
         <View style={[styles.scorePill, { backgroundColor: colors.surfaceAlt }]}>
-          <Text style={[styles.scoreValue, { color: colors.success }]}>{item.score ?? 0}</Text>
-          <Text style={[styles.scoreLabel, { color: colors.textSecondary }]}>score</Text>
+          <Text style={[styles.scoreValue, { color: scored ? colors.success : colors.textSecondary }]}>{scored ? item.score : '—'}</Text>
+          <Text style={[styles.scoreLabel, { color: colors.textSecondary }]}>{scored ? 'score' : 'not scored'}</Text>
         </View>
       </View>
       <View style={styles.statRow}>
@@ -31,7 +40,12 @@ function HistoryItem({ item, colors }) {
         <MiniStat icon="timer-outline" label="time" value={`${item.durationSec ?? 0}s`} colors={colors} />
         <MiniStat icon="speedometer-outline" label="level" value={item.difficulty || '--'} colors={colors} />
       </View>
-    </Card>);
+      <View style={styles.openHint}>
+        <Text style={[styles.openHintText, { color: colors.brandAlt }]}>See full review</Text>
+        <Ionicons name="chevron-forward" size={14} color={colors.brandAlt} />
+      </View>
+    </Card>
+    </Pressable>);
 }
 
 function MiniStat({ icon, label, value, colors }) {
@@ -45,6 +59,7 @@ function MiniStat({ icon, label, value, colors }) {
 }
 
 export function HistoryScreen() {
+    const router = useRouter();
     const { history, loadHistory, themeMode } = useAppState();
     const [isExporting, setIsExporting] = useState(false);
     const colors = getThemeColors(themeMode);
@@ -104,7 +119,11 @@ export function HistoryScreen() {
           </Card>) : (<FlatList
             data={history}
             keyExtractor={(item) => item.id}
-            renderItem={({ item }) => <HistoryItem item={item} colors={colors}/>}
+            renderItem={({ item }) => <HistoryItem
+              item={item}
+              colors={colors}
+              onOpen={() => router.push({ pathname: '/(app)/client-session-detail', params: { sessionId: item.id } })}
+            />}
             contentContainerStyle={styles.list}
             showsVerticalScrollIndicator={false}
           />)}
@@ -128,6 +147,8 @@ const styles = StyleSheet.create({
     itemCopy: { flex: 1, minWidth: 0 },
     itemTitle: { fontWeight: '900', fontSize: 16 },
     itemDate: { fontSize: 12, marginTop: 2 },
+    openHint: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2, marginTop: 8 },
+    openHintText: { fontSize: 13, fontWeight: '800' },
     scorePill: {
         width: 58,
         minHeight: 48,

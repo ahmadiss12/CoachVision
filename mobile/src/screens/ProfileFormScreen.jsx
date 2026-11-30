@@ -137,7 +137,7 @@ export function ProfileFormScreen({ mode }) {
           icon="person-circle-outline"
           title={mode === 'onboarding' ? 'Complete profile' : 'Edit body profile'}
           subtitle={mode === 'onboarding'
-            ? 'Body data personalizes your training insights.'
+            ? 'Used to tailor your workouts and readiness checks.'
             : 'Update your latest measurements at any time.'}
         />
 
