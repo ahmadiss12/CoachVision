@@ -548,3 +548,46 @@ class TrainerIsolationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AthleteSessionBreakdownTest(unittest.TestCase):
+    """An athlete can open the full review of their own finished workouts only."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        Base.metadata.create_all(bind=engine)
+        cls.owner = _register("breakdown.owner@test.dev", "client")
+        cls.other = _register("breakdown.other@test.dev", "client")
+
+    def _add_session(self, status: str) -> str:
+        db = TestingSessionLocal()
+        if db.get(Exercise, "squat") is None:
+            db.add(Exercise(id="squat", name="Squat", default_difficulty="intermediate"))
+        owner = db.query(User).filter_by(email="breakdown.owner@test.dev").one()
+        row = WorkoutSession(
+            user_id=owner.id, exercise_id="squat", difficulty="beginner", status=status,
+            total_reps=6, target_sets=1, target_reps=8, ended_at=datetime.now(timezone.utc),
+        )
+        db.add(row)
+        db.commit()
+        session_id = str(row.id)
+        db.close()
+        return session_id
+
+    def test_owner_gets_the_breakdown(self) -> None:
+        session_id = self._add_session("completed")
+        resp = client.get(f"/v1/sessions/{session_id}/breakdown", headers=self.owner)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        body = resp.json()
+        self.assertEqual(body.get("exerciseName", body.get("exercise_name")), "Squat")
+        self.assertEqual(body.get("totalReps", body.get("total_reps")), 6)
+
+    def test_someone_else_gets_404(self) -> None:
+        session_id = self._add_session("completed")
+        resp = client.get(f"/v1/sessions/{session_id}/breakdown", headers=self.other)
+        self.assertEqual(resp.status_code, 404)
+
+    def test_unfinished_workout_gets_404(self) -> None:
+        session_id = self._add_session("active")
+        resp = client.get(f"/v1/sessions/{session_id}/breakdown", headers=self.owner)
+        self.assertEqual(resp.status_code, 404)

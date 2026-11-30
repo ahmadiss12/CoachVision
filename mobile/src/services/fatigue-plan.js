@@ -51,11 +51,18 @@ export function buildSuggestedRepTarget({
 }
 
 export function fatigueLabel(level) {
+  // Plain words: testers did not understand "moderate fatigue".
   if (level === 'high') {
-    return 'High fatigue';
+    return 'Very tired';
   }
   if (level === 'low') {
-    return 'Low fatigue';
+    return 'Fresh';
   }
-  return 'Moderate fatigue';
+  return 'A bit tired';
+}
+
+// A form score of 0 (or none) means the camera could not score the set,
+// not that the form was bad. Show it as "not scored" instead of 0.
+export function isScored(score) {
+  return Number(score) > 0;
 }

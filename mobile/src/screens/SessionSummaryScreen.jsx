@@ -12,6 +12,7 @@ import { getExerciseMetadata, supportsExternalLoad } from '../constants/exercise
 import {
     buildSuggestedRepTarget,
     fatigueLabel,
+    isScored,
 } from '../services/fatigue-plan';
 import { useAppState } from '../state/app-state';
 import { usePlan } from '../state/use-plan';
@@ -158,8 +159,8 @@ function FatigueOutlook({ prediction, summary, colors }) {
       <Card style={styles.card}>
         <SectionTitle icon="pulse-outline" title="Next-session outlook" colors={colors} />
         <View style={styles.outlookRow}>
-          <OutlookBox icon="battery-charging-outline" label="Readiness" value={prediction.readinessScore} color={colors.brandAlt} colors={colors} />
-          <OutlookBox icon="warning-outline" label="Fatigue" value={fatigueLabel(prediction.fatigueLevel)} color={fatigueColor(prediction.fatigueLevel, colors)} colors={colors} compact />
+          <OutlookBox icon="battery-charging-outline" label="Readiness /100" value={prediction.readinessScore} color={colors.brandAlt} colors={colors} />
+          <OutlookBox icon="warning-outline" label="How you feel" value={fatigueLabel(prediction.fatigueLevel)} color={fatigueColor(prediction.fatigueLevel, colors)} colors={colors} compact />
           <OutlookBox icon="flag-outline" label={`Next ${unitName}`} value={plan.targetReps} color={colors.success} colors={colors} />
         </View>
         <Text style={[styles.note, { color: colors.textSecondary }]}>{prediction.recommendation}</Text>
@@ -226,7 +227,7 @@ function MiniPill({ icon, text, colors }) {
     );
 }
 
-function MistakeSummary({ feedback, colors, hideSummary = false }) {
+function MistakeSummary({ feedback, colors, hideSummary = false, unscored = false }) {
     const { planForFeature } = usePlan();
     if (!feedback) {
         return (
@@ -242,6 +243,10 @@ function MistakeSummary({ feedback, colors, hideSummary = false }) {
     // found, so a higher total means the full review has more to show.
     const hasLockedIssues = feedback.fullReview === false
         && feedback.errorsCount > (feedback.topErrors?.[0]?.count ?? 0);
+    // The top card already says the set wasn't scored; an empty Form review would only repeat it.
+    if (unscored && hideSummary && !hasIssues && !hasLockedIssues && !feedback.actionItems?.length) {
+        return null;
+    }
     return (
       <Card style={styles.card}>
         <SectionTitle icon="clipboard-outline" title="Form review" colors={colors} />
@@ -257,6 +262,13 @@ function MistakeSummary({ feedback, colors, hideSummary = false }) {
                 colors={colors}
               />
             ))}
+          </View>
+        ) : unscored ? (
+          <View style={[styles.successBox, { backgroundColor: colors.surfaceAlt }]}>
+            <Ionicons name="information-circle-outline" size={18} color={colors.textSecondary} />
+            <Text style={[styles.successText, { color: colors.textSecondary }]}>
+              We couldn&apos;t check your form this time. Keep your whole body in the camera view.
+            </Text>
           </View>
         ) : (
           <View style={[styles.successBox, { backgroundColor: `${colors.success}18` }]}>
@@ -339,7 +351,12 @@ export function SessionSummaryScreen() {
                 <View style={styles.metricRow}>
                   <MetricTile icon="repeat-outline" label={primaryStatLabel} value={latestSummary.reps} tone="brand" />
                   <MetricTile icon="timer-outline" label="Duration" value={`${latestSummary.durationSec}s`} tone="info" />
-                  <MetricTile icon="trophy-outline" label="Score" value={latestSummary.score} tone="success" />
+                  <MetricTile
+                    icon="trophy-outline"
+                    label={isScored(latestSummary.score) ? 'Score' : 'Not scored'}
+                    value={isScored(latestSummary.score) ? latestSummary.score : '—'}
+                    tone="success"
+                  />
                 </View>
                 <View style={[styles.coachNote, { backgroundColor: colors.surfaceAlt }]}>
                   <Ionicons name="chatbubble-ellipses-outline" size={18} color={colors.brandAlt} />
@@ -351,6 +368,7 @@ export function SessionSummaryScreen() {
               <MistakeSummary
                 feedback={latestFeedback ?? latestSummary.feedback}
                 hideSummary={(latestFeedback ?? latestSummary.feedback)?.summaryText === latestSummary.notes}
+                unscored={!isScored(latestSummary.score)}
                 colors={colors}
               />
             </>

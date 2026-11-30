@@ -19,8 +19,10 @@ from .plan_access import (
     require_exercise_access,
     trim_feedback,
 )
+from .reports import build_session_breakdown
 from .schemas import (
     CreateSessionRequest,
+    DailyReportSessionResponse,
     EndSessionRequest,
     SessionFeedbackResponse,
     SessionResponse,
@@ -119,6 +121,22 @@ def get_session(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
     _require_within_history(session, current_user)
     return SessionResponse.model_validate(session)
+
+
+@router.get("/{session_id}/breakdown", response_model=DailyReportSessionResponse)
+def get_session_breakdown(
+    session_id: UUID,
+    db: DbSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> DailyReportSessionResponse:
+    """The athlete's own view of a finished workout: the same breakdown a coach sees,
+    limited like the session feedback by the athlete's own plan."""
+    session = db.get(Session, session_id)
+    if not session or session.user_id != current_user.id or session.status != "completed":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    _require_within_history(session, current_user)
+    full_detail = entitlements_for(current_user).has_feature("full_session_review")
+    return build_session_breakdown(db, session, full_detail=full_detail)
 
 
 @router.get("/{session_id}/feedback", response_model=SessionFeedbackResponse)

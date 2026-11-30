@@ -335,19 +335,13 @@ def predict_rule_v1(
 
     if score >= 72:
         level = "low"
-        recommendation = (
-            "Readiness looks solid. You can run your planned session; keep usual rest and technique cues."
-        )
+        recommendation = "You're ready. Do your planned workout with your usual rests."
     elif score >= 48:
         level = "moderate"
-        recommendation = (
-            "Reduce planned sets or reps by about 10–15%, extend rest slightly, and stop if form degrades."
-        )
+        recommendation = "You're a bit tired. Do a few reps less, rest a little longer, and stop if your form slips."
     else:
         level = "high"
-        recommendation = (
-            "Favor a light or mobility-focused day, or switch to an easier variation until recovery improves."
-        )
+        recommendation = "You're tired. Keep it light today: fewer reps, an easier exercise, or a rest day."
 
     factors = [f"{e.label}: {e.detail} ({e.impact:+d})" for e in explain]
     snap = snapshot_to_dict(rolling)

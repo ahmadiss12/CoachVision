@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
 from .deps import get_current_user, require_feature
+from .plan_access import trim_feedback
 from .schemas import (
     DailyReportResponse,
     DailyReportSessionResponse,
@@ -82,6 +83,54 @@ def _rep_stats(rows: list[RepEvent]) -> ReportRepStatsResponse:
         avg_rep_duration_ms=_avg([value for value in duration_values if value is not None]),
         avg_form_score=_avg([value for value in score_values if value is not None]),
         depth_quality_counts=dict(depth_counts),
+    )
+
+
+def build_session_breakdown(
+    db: DbSession, session: Session, *, full_detail: bool = True
+) -> DailyReportSessionResponse:
+    """Full breakdown of one completed session: targets vs actual, volume load,
+    the generated form review (top errors + action items) and per-rep stats.
+
+    With ``full_detail=False`` (plans without the full review) it returns the
+    short review and only the rep count, no per-rep quality."""
+    exercise = db.get(Exercise, session.exercise_id)
+    feedback = db.scalar(select(SessionFeedback).where(SessionFeedback.session_id == session.id))
+    rep_rows = db.scalars(
+        select(RepEvent).where(RepEvent.session_id == session.id).order_by(RepEvent.rep_number)
+    ).all()
+
+    feedback_response = SessionFeedbackResponse.model_validate(feedback) if feedback else None
+    rep_stats = _rep_stats(rep_rows)
+    if not full_detail:
+        if feedback_response is not None:
+            feedback_response = trim_feedback(feedback_response)
+        rep_stats = ReportRepStatsResponse(rep_count=len(rep_rows))
+
+    external_load = _to_float(session.external_load_kg)
+    uses_external_load = bool(external_load and external_load > 0)
+    estimated_volume_load = None
+    if uses_external_load and session.exercise_id not in _HOLD_EXERCISE_IDS and session.total_reps:
+        estimated_volume_load = round(external_load * session.total_reps, 2)
+
+    return DailyReportSessionResponse(
+        session_id=session.id,
+        exercise_id=session.exercise_id,
+        exercise_name=_exercise_name(session.exercise_id, {exercise.id: exercise} if exercise else {}),
+        difficulty=session.difficulty,
+        target_sets=session.target_sets,
+        target_reps=session.target_reps,
+        total_reps=session.total_reps,
+        avg_form_score=_to_float(session.avg_form_score),
+        duration_seconds=session.duration_seconds,
+        started_at=session.started_at,
+        ended_at=session.ended_at,
+        external_load_kg=external_load,
+        body_weight_kg=_to_float(session.body_weight_kg),
+        uses_external_load=uses_external_load,
+        estimated_volume_load_kg=estimated_volume_load,
+        feedback=feedback_response,
+        rep_stats=rep_stats,
     )
 
 

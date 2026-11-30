@@ -46,3 +46,12 @@ def test_low_score_without_flags_is_not_called_solid():
 
 def test_good_clean_set_is_still_praised():
     assert _compose_summary(1, 90, {}, [], {}).startswith("Solid session: 1 rep ")
+
+
+def test_recommendations_are_plain_actions():
+    for snapshot_kwargs in ({}, {"stress": 5, "sleep_hours": 4, "soreness": 5}):
+        result = predict_rule_v1(_tired_snapshot(), snapshot_kwargs, window_days=14, exercise_id="squat")
+        text = result.recommendation
+        assert text.startswith("You're"), text
+        for jargon in ("mobility", "variation", "degrades", "technique cues"):
+            assert jargon not in text, text

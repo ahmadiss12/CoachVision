@@ -8,7 +8,9 @@ import { LockedNotice } from '@/src/components/LockedNotice';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { getExerciseMetadata } from '@/src/constants/exercise-metadata';
+import { getMySessionBreakdown } from '@/src/services/api/sessions';
 import { getClientSessionDetail } from '@/src/services/api/trainer';
+import { isScored } from '@/src/services/fatigue-plan';
 import { useAppState } from '@/src/state/app-state';
 import { usePlan } from '@/src/state/use-plan';
 import { getThemeColors } from '@/src/theme/colors';
@@ -30,13 +32,15 @@ export function ClientSessionDetailScreen() {
     const [detail, setDetail] = useState(null);
     const [error, setError] = useState(null);
 
+    // Without a clientId this is the athlete opening one of their own workouts.
+    const fetchDetail = () => (clientId ? getClientSessionDetail(clientId, sessionId) : getMySessionBreakdown(sessionId));
     const load = useCallback(async () => {
         try {
-            setDetail(await getClientSessionDetail(clientId, sessionId));
+            setDetail(await fetchDetail());
         } catch (err) {
             if (err?.status === 401 && (await ensureFreshAccessToken())) {
                 try {
-                    setDetail(await getClientSessionDetail(clientId, sessionId));
+                    setDetail(await fetchDetail());
                 } catch (retryErr) {
                     setError(retryErr?.message || 'Failed to load session.');
                 }
@@ -90,7 +94,7 @@ export function ClientSessionDetailScreen() {
           showBack
           icon="barbell-outline"
           title={detail.exerciseName}
-          subtitle={`${clientName || 'Client'} · ${detail.endedAt ? new Date(detail.endedAt).toLocaleString() : ''}`}
+          subtitle={`${clientId ? clientName || 'Client' : 'Your workout'} · ${detail.endedAt ? new Date(detail.endedAt).toLocaleString() : ''}`}
         />
 
         {/* Headline numbers */}
@@ -113,8 +117,8 @@ export function ClientSessionDetailScreen() {
         <View style={styles.tileRow}>
           <StatTile
             icon="ribbon-outline"
-            label="Form score"
-            value={detail.avgFormScore != null ? `${Math.round(detail.avgFormScore)}/100` : '--'}
+            label={isScored(detail.avgFormScore) ? 'Form score' : 'Form score: not scored'}
+            value={isScored(detail.avgFormScore) ? `${Math.round(detail.avgFormScore)}/100` : '—'}
             colors={colors}
             tint={colors.warning ?? colors.brandAlt}
           />
@@ -194,10 +198,14 @@ export function ClientSessionDetailScreen() {
           <>
             <Card style={styles.sectionCard}>
               <SectionTitle icon="analytics-outline" title="Form review" colors={colors} />
-              <View style={styles.ratingRow}>
-                <Text style={[styles.ratingValue, { color: colors.brandAlt }]}>{feedback.overallRating}</Text>
-                <Text style={[styles.ratingOutOf, { color: colors.textSecondary }]}>/100 session rating</Text>
-              </View>
+              {isScored(feedback.overallRating) ? (
+                <View style={styles.ratingRow}>
+                  <Text style={[styles.ratingValue, { color: colors.brandAlt }]}>{feedback.overallRating}</Text>
+                  <Text style={[styles.ratingOutOf, { color: colors.textSecondary }]}>/100 session rating</Text>
+                </View>
+              ) : (
+                <Text style={[styles.ratingOutOf, { color: colors.textSecondary }]}>Form not scored for this workout.</Text>
+              )}
               <Text style={[styles.bodyText, { color: colors.textPrimary }]}>{feedback.summaryText}</Text>
             </Card>
 

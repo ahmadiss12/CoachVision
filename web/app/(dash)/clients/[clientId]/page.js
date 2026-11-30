@@ -194,7 +194,7 @@ function SessionRow({ session, isOpen, detail, onToggle, fullDetailPlan }) {
         <td>{session.totalReps ?? 0}</td>
         <td className="muted">{formatDuration(session.durationSeconds)}</td>
         <td>
-          {session.avgFormScore != null ? (
+          {session.avgFormScore > 0 ? (
             <span className={`badge ${session.avgFormScore >= 80 ? 'success' : session.avgFormScore >= 60 ? 'warning' : 'danger'}`}>
               {Math.round(session.avgFormScore)}
             </span>

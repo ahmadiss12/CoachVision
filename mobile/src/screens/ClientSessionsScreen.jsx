@@ -11,6 +11,7 @@ import { getExerciseMetadata } from '@/src/constants/exercise-metadata';
 import { listClientAssignments } from '@/src/services/api/programs';
 import { getClientSessionStats, listClientSessions } from '@/src/services/api/trainer';
 import { useAppState } from '@/src/state/app-state';
+import { isScored } from '@/src/services/fatigue-plan';
 import { usePlan } from '@/src/state/use-plan';
 import { getThemeColors } from '@/src/theme/colors';
 
@@ -162,10 +163,10 @@ export function ClientSessionsScreen() {
                         </Text>
                       </View>
                       <View style={[styles.scorePill, { backgroundColor: colors.surfaceAlt }]}>
-                        <Text style={[styles.scoreValue, { color: colors.success }]}>
-                          {item.avgFormScore != null ? Math.round(item.avgFormScore) : '--'}
+                        <Text style={[styles.scoreValue, { color: isScored(item.avgFormScore) ? colors.success : colors.textSecondary }]}>
+                          {isScored(item.avgFormScore) ? Math.round(item.avgFormScore) : '—'}
                         </Text>
-                        <Text style={[styles.scoreLabel, { color: colors.textSecondary }]}>score</Text>
+                        <Text style={[styles.scoreLabel, { color: colors.textSecondary }]}>{isScored(item.avgFormScore) ? 'score' : 'not scored'}</Text>
                       </View>
                     </View>
                     <View style={styles.statRow}>

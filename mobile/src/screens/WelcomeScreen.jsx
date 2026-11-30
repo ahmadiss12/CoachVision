@@ -31,7 +31,7 @@ export function WelcomeScreen() {
           </View>
           <Text style={[styles.title, { color: colors.textPrimary }]}>CoachVision</Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-            Your form, fatigue, and progress in one training cockpit.
+            Put your phone where it can see your whole body. CoachVision counts your reps and tells you how to fix your form as you train.
           </Text>
           <View style={styles.pillRow}>
             {featurePills.map((item) => (
@@ -46,7 +46,7 @@ export function WelcomeScreen() {
         <View style={[styles.previewPanel, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.previewHeader}>
             <View>
-              <Text style={[styles.previewLabel, { color: colors.textSecondary }]}>Today</Text>
+              <Text style={[styles.previewLabel, { color: colors.textSecondary }]}>Example</Text>
               <Text style={[styles.previewTitle, { color: colors.textPrimary }]}>Squat readiness</Text>
             </View>
             <View style={[styles.scoreBubble, { backgroundColor: `${colors.success}22` }]}>

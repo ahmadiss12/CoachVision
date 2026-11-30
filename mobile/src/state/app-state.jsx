@@ -55,7 +55,7 @@ const defaultMetrics = {
     count: 0,
     state: 'idle',
     angle: 180,
-    feedback: 'Start your set when ready.',
+    feedback: 'Stand back so your whole body is in view, then press Play.',
     progress: 0,
     formName: 'Correct',
     formConfidence: null,
