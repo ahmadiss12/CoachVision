@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card } from '@/src/components/Card';
 import { getTodayPlan } from '@/src/services/api/programs';
@@ -30,9 +30,13 @@ export function TodayPlanCard({ colors }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    useEffect(() => {
-        load();
-    }, [load]);
+    // Home stays mounted, so reload when it is shown again: a coach may have
+    // assigned a program, or today's workout may just have been done.
+    useFocusEffect(
+        useCallback(() => {
+            load();
+        }, [load]),
+    );
 
     if (!plan || !plan.hasPlan) {
         return null;
