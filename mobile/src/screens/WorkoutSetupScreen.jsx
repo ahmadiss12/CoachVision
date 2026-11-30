@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,18 +15,20 @@ import {
 import { useAppState } from '../state/app-state';
 import { getThemeColors } from '../theme/colors';
 const exercises = [
+    // Only six exercises have a real photo. The others get an illustration of the
+    // movement rather than someone else's photo (testers picked the wrong card).
     { id: 'squat', label: 'Squat', icon: 'body-outline', image: require('@/images/squat.jpg') },
     { id: 'pushup', label: 'Push-up', icon: 'hand-left-outline', image: require('@/images/pushup.jpg') },
     { id: 'lunge', label: 'Lunge', icon: 'walk-outline', image: require('@/images/lunge.jpg') },
-    { id: 'deadlift', label: 'Deadlift', icon: 'barbell-outline', image: require('@/images/squat.jpg') },
-    { id: 'plank', label: 'Plank', icon: 'male-outline', image: require('@/images/8e1aplank.jpg') },
-    { id: 'bicep_curl', label: 'Bicep curl', icon: 'barbell-outline', image: require('@/images/squat.jpg') },
-    { id: 'shoulder_press', label: 'Shoulder press', icon: 'barbell-outline', image: require('@/images/squat.jpg') },
-    { id: 'situp', label: 'Sit-up', icon: 'accessibility-outline', image: require('@/images/8e1aplank.jpg') },
+    { id: 'deadlift', label: 'Deadlift', icon: 'barbell-outline', illustration: 'weight' },
+    { id: 'plank', label: 'Plank', icon: 'timer-outline', image: require('@/images/8e1aplank.jpg') },
+    { id: 'bicep_curl', label: 'Bicep curl', icon: 'barbell-outline', illustration: 'arm-flex' },
+    { id: 'shoulder_press', label: 'Shoulder press', icon: 'barbell-outline', illustration: 'weight-lifter' },
+    { id: 'situp', label: 'Sit-up', icon: 'accessibility-outline', illustration: 'seat-recline-normal' },
     { id: 'jumping_jack', label: 'Jumping jack', icon: 'flash-outline', image: require('@/images/jumpingjack.jpg') },
     { id: 'high_knees', label: 'High knees', icon: 'trending-up-outline', image: require('@/images/highKnees.jpg') },
-    { id: 'mountain_climber', label: 'Mountain climber', icon: 'trending-up-outline', image: require('@/images/8e1aplank.jpg') },
-    { id: 'wall_sit', label: 'Wall sit', icon: 'body-outline', image: require('@/images/squat.jpg') },
+    { id: 'mountain_climber', label: 'Mountain climber', icon: 'trending-up-outline', illustration: 'run-fast' },
+    { id: 'wall_sit', label: 'Wall sit', icon: 'timer-outline', illustration: 'wall' },
 ];
 const difficulties = [
     { id: 'beginner', label: 'Beginner', hint: 'Lighter load, more rest', icon: 'leaf-outline' },
@@ -127,7 +129,8 @@ export function WorkoutSetupScreen() {
                     id: item.id,
                     label: item.name,
                     icon: local?.icon || 'barbell-outline',
-                    image: local?.image || require('@/images/squat.jpg'),
+                    image: local?.image ?? null,
+                    illustration: local?.image ? null : local?.illustration || 'dumbbell',
                 };
             })
             .sort((a, b) => {
@@ -297,11 +300,15 @@ export function WorkoutSetupScreen() {
                             opacity: pressed ? 0.9 : 1,
                         },
                     ]} onPress={() => selectExercise(item.id)}>
-                    <View style={[styles.cardImageWrap, { backgroundColor: colors.surfaceAlt }]}>
-                      <Image source={item.image} style={styles.cardImage} contentFit="cover"/>
-                      <View style={[styles.exerciseIconBadge, { backgroundColor: colors.surface }]}>
-                        <Ionicons name={item.icon} size={18} color={colors.brandAlt} />
-                      </View>
+                    <View style={[styles.cardImageWrap, { backgroundColor: item.image ? colors.surfaceAlt : `${colors.brandAlt}14` }]}>
+                      {item.image ? (<>
+                          <Image source={item.image} style={styles.cardImage} contentFit="cover" accessible={false}/>
+                          <View style={[styles.exerciseIconBadge, { backgroundColor: colors.surface }]}>
+                            <Ionicons name={item.icon} size={18} color={colors.brandAlt} />
+                          </View>
+                        </>) : (<View style={styles.cardIllustration} accessible={false}>
+                          <MaterialCommunityIcons name={item.illustration || 'dumbbell'} size={72} color={colors.brandAlt} />
+                        </View>)}
                     </View>
                     <Text style={[styles.cardLabel, { color: colors.textPrimary }]} numberOfLines={2}>
                       {item.label}
@@ -525,6 +532,11 @@ const styles = StyleSheet.create({
     cardImage: {
         width: '100%',
         height: '100%',
+    },
+    cardIllustration: {
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
     exerciseIconBadge: {
         position: 'absolute',
