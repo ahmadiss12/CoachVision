@@ -115,7 +115,7 @@ export function SettingsScreen() {
           <SettingRow icon="speedometer-outline" label="BMI and body composition" value={profile ? `BMI ${profile.bmi} | ${bmiCategory}` : 'Not set'} onPress={() => router.push('/(app)/profile-edit')} colors={colors}/>
           <SettingRow icon="analytics-outline" label="Body progress tracker" value="Weight and body fat logs" onPress={() => router.push('/(app)/body-progress')} colors={colors}/>
           <SettingRow icon="flag-outline" label="Goal settings" value="Weight, body fat, weekly sessions" onPress={() => router.push('/(app)/goals')} colors={colors}/>
-          <SettingRow icon="time-outline" label="Workout history" value={`${sessionCount} sessions`} onPress={() => router.push('/(app)/history')} colors={colors} isLast/>
+          <SettingRow icon="time-outline" label="Workout history" value={`${sessionCount} ${sessionCount === 1 ? 'session' : 'sessions'}`} onPress={() => router.push('/(app)/history')} colors={colors} isLast/>
         </Card>
 
         <Card style={styles.preferenceCard}>
