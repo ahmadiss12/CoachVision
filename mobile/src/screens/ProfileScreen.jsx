@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { MetricTile } from '@/src/components/MetricTile';
@@ -18,6 +19,7 @@ export function ProfileScreen() {
     const colors = getThemeColors(themeMode);
     const displayName = authUser?.email?.split('@')[0] ?? 'Athlete';
     const isClient = userRole === 'client';
+    const [isSavingPhoto, setIsSavingPhoto] = useState(false);
     const handleUploadAvatar = async () => {
         const result = await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ['images'],
@@ -25,8 +27,27 @@ export function ProfileScreen() {
             allowsEditing: true,
             aspect: [1, 1],
         });
-        if (!result.canceled && result.assets[0]?.uri) {
-            updateProfileAvatar(result.assets[0].uri);
+        if (result.canceled || !result.assets[0]?.uri) {
+            return;
+        }
+        setIsSavingPhoto(true);
+        try {
+            // A 256 px JPEG (about 20-40 KB) is plenty for the avatar and small enough to keep on the account.
+            const small = await ImageManipulator.manipulateAsync(
+                result.assets[0].uri,
+                [{ resize: { width: 256, height: 256 } }],
+                { compress: 0.7, format: ImageManipulator.SaveFormat.JPEG, base64: true },
+            );
+            const saved = await updateProfileAvatar(`data:image/jpeg;base64,${small.base64}`);
+            if (!saved.ok) {
+                Alert.alert("Couldn't save your photo", saved.message);
+            }
+        }
+        catch {
+            Alert.alert("Couldn't use this photo", 'Try a different photo.');
+        }
+        finally {
+            setIsSavingPhoto(false);
         }
     };
     return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
@@ -34,12 +55,19 @@ export function ProfileScreen() {
         <ScreenHeader icon="person-circle-outline" title="Profile" subtitle="Body data and account identity." />
 
         <Card style={styles.identityCard}>
-          <Pressable style={styles.avatarButton} onPress={handleUploadAvatar}>
+          <Pressable
+            style={styles.avatarButton}
+            onPress={handleUploadAvatar}
+            disabled={isSavingPhoto}
+            accessibilityRole="button"
+            accessibilityLabel="Change profile photo"
+            accessibilityState={{ busy: isSavingPhoto }}
+          >
             {profile?.avatarUri ? (<Image source={{ uri: profile.avatarUri }} style={[styles.avatar, { borderColor: colors.border }]} contentFit="cover"/>) : (<View style={[styles.avatar, styles.avatarFallback, { backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}>
                 <Ionicons name="person" size={54} color={colors.textSecondary}/>
               </View>)}
             <View style={[styles.cameraBadge, { backgroundColor: colors.brand, borderColor: colors.surface }]}>
-              <Ionicons name="camera" size={15} color="#FFFFFF"/>
+              {isSavingPhoto ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Ionicons name="camera" size={15} color="#FFFFFF"/>}
             </View>
           </Pressable>
           <View style={styles.identityCopy}>

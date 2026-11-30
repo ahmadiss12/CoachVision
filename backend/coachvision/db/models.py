@@ -38,6 +38,10 @@ class User(Base):
     height_cm: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
     weight_kg: Mapped[float | None] = mapped_column(Numeric(6, 2), nullable=True)
     body_fat_percent: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
+    # Goals live on the account so a new phone or the coach sees the same targets.
+    target_weight_kg: Mapped[float | None] = mapped_column(Numeric(6, 2), nullable=True)
+    target_body_fat_percent: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
+    weekly_workout_target: Mapped[int | None] = mapped_column(Integer, nullable=True)
     timezone: Mapped[str] = mapped_column(String, default="UTC")
     locale: Mapped[str] = mapped_column(String, default="en")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)

@@ -1,11 +1,12 @@
 """Pydantic schemas for REST endpoints."""
 
+import re
 from datetime import date, datetime
 from uuid import UUID
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class TokenPair(BaseModel):
@@ -42,8 +43,17 @@ class UserMeResponse(BaseModel):
     height_cm: float | None = None
     weight_kg: float | None = None
     body_fat_percent: float | None = None
+    target_weight_kg: float | None = None
+    target_body_fat_percent: float | None = None
+    weekly_workout_target: int | None = None
     timezone: str
     locale: str
+
+
+# A profile photo is stored as a small inline image (the app sends ~256 px JPEG,
+# about 20-40 KB), so no file storage service is needed.
+AVATAR_MAX_CHARS = 200_000
+_AVATAR_DATA_URL = re.compile(r"^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$")
 
 
 class UpdateUserMeRequest(BaseModel):
@@ -53,8 +63,23 @@ class UpdateUserMeRequest(BaseModel):
     height_cm: float | None = Field(default=None, ge=80, le=260)
     weight_kg: float | None = Field(default=None, ge=20, le=400)
     body_fat_percent: float | None = Field(default=None, ge=0, le=70)
+    target_weight_kg: float | None = Field(default=None, ge=20, le=400)
+    target_body_fat_percent: float | None = Field(default=None, ge=1, le=70)
+    weekly_workout_target: int | None = Field(default=None, ge=1, le=14)
     timezone: str | None = None
     locale: str | None = None
+
+    @field_validator("avatar_url")
+    @classmethod
+    def _avatar_is_a_small_image(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        if len(value) > AVATAR_MAX_CHARS:
+            raise ValueError("The photo is too large. Choose a smaller photo.")
+        if value.startswith("https://") or _AVATAR_DATA_URL.match(value):
+            return value
+        # file://, blob: and content:// paths only exist on one device.
+        raise ValueError("The photo must be a JPEG, PNG or WebP image.")
 
 
 class DeleteUserMeRequest(BaseModel):

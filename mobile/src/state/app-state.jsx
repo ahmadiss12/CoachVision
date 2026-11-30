@@ -133,6 +133,21 @@ function normalizeBodyMetricEntry(item) {
     };
 }
 
+// Goals saved on the account (null when the person has not set any yet).
+function goalsFromUser(user) {
+    const weekly = Number(user?.weekly_workout_target);
+    if (!Number.isFinite(weekly) || weekly <= 0) {
+        return null;
+    }
+    const targetWeight = Number(user.target_weight_kg);
+    const targetBodyFat = Number(user.target_body_fat_percent);
+    // The app always saves all three together; anything partial is treated as not set.
+    if (!(targetWeight > 0) || !(targetBodyFat > 0)) {
+        return null;
+    }
+    return { targetWeightKg: targetWeight, targetBodyFatPercent: targetBodyFat, weeklyWorkoutTarget: weekly };
+}
+
 export function AppStateProvider({ children }) {
     const [authUser, setAuthUser] = useState(null);
     const [authTokens, setAuthTokens] = useState(null);
@@ -235,7 +250,20 @@ export function AppStateProvider({ children }) {
             loadStoredGoals(key),
             loadStoredWorkoutPreferences(key),
         ]);
-        setGoals(storedGoals ?? null);
+        const accountGoals = goalsFromUser(user);
+        const { unsynced, ...localGoals } = storedGoals ?? {};
+        const hasLocalGoals = Boolean(storedGoals?.weeklyWorkoutTarget);
+        if (hasLocalGoals && (unsynced || !accountGoals)) {
+            // Goals set before they were saved to the account, or a save that never arrived.
+            setGoals(localGoals);
+            pushGoalsToAccount(key, localGoals);
+        }
+        else {
+            setGoals(accountGoals);
+            if (accountGoals) {
+                saveStoredGoals(key, accountGoals).catch(() => undefined);
+            }
+        }
         setWorkoutPreferences({
             ...defaultWorkoutPreferences,
             ...(storedWorkoutPreferences ?? {}),
@@ -532,12 +560,11 @@ export function AppStateProvider({ children }) {
             weightKg: safeWeightKg,
             bodyFatPercent: safeBodyFatPercent,
             bmi: Number.isFinite(bmi) ? Number(bmi.toFixed(1)) : 0,
-            avatarUri: payload.avatarUri,
+            avatarUri: payload.avatarUri ?? profile?.avatarUri,
         };
         setProfile(nextProfile);
         if (authUser) {
             updateCurrentUser({
-                avatar_url: payload.avatarUri ?? null,
                 date_of_birth: safeDob,
                 height_cm: safeHeightCm,
                 weight_kg: safeWeightKg,
@@ -562,12 +589,28 @@ export function AppStateProvider({ children }) {
         });
         return nextProfile;
     };
-    const updateProfileAvatar = (avatarUri) => {
-        setProfile((prev) => {
-            if (!prev)
-                return prev;
-            return { ...prev, avatarUri };
-        });
+    // Saves the photo (a small inline JPEG) on the account so it survives restarts and new phones.
+    const updateProfileAvatar = async (avatarUri) => {
+        const previous = profile?.avatarUri;
+        setProfile((prev) => (prev ? { ...prev, avatarUri } : prev));
+        try {
+            await updateCurrentUser({ avatar_url: avatarUri });
+            return { ok: true };
+        }
+        catch (error) {
+            setProfile((prev) => (prev ? { ...prev, avatarUri: previous } : prev));
+            return { ok: false, message: error?.message || "Couldn't save your photo. Try again." };
+        }
+    };
+    const pushGoalsToAccount = (key, next) => {
+        saveStoredGoals(key, { ...next, unsynced: true }).catch(() => undefined);
+        updateCurrentUser({
+            target_weight_kg: next.targetWeightKg,
+            target_body_fat_percent: next.targetBodyFatPercent,
+            weekly_workout_target: next.weeklyWorkoutTarget,
+        })
+            .then(() => saveStoredGoals(key, next))
+            .catch(() => undefined);
     };
     const saveGoals = (payload) => {
         const next = {
@@ -580,7 +623,7 @@ export function AppStateProvider({ children }) {
             weeklyWorkoutTarget: payload.weeklyWorkoutTarget && payload.weeklyWorkoutTarget > 0 ? payload.weeklyWorkoutTarget : 4,
         };
         setGoals(next);
-        saveStoredGoals(userKeyRef.current, next).catch(() => undefined);
+        pushGoalsToAccount(userKeyRef.current, next);
         return next;
     };
     const addBodyMetricEntry = (payload) => {
