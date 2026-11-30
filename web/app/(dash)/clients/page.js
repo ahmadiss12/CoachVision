@@ -83,7 +83,7 @@ export default function ClientsPage() {
       {!canWatchLive && clients.length > 0 ? (
         <PlanNotice plan={livePlan}>Watch your clients&apos; workouts live, rep by rep.</PlanNotice>
       ) : null}
-      <div className="card" style={{ padding: 0 }}>
+      <div className="card" style={{ padding: 0 }} tabIndex={0} role="region" aria-label="Clients">
         {isLoading ? (
           <p className="empty">Loading…</p>
         ) : clients.length === 0 ? (

@@ -5,6 +5,7 @@ import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { LockedNotice } from '@/src/components/LockedNotice';
+import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { getExerciseMetadata } from '@/src/constants/exercise-metadata';
 import { listClientAssignments } from '@/src/services/api/programs';
@@ -115,6 +116,7 @@ export function ClientSessionsScreen() {
           <Card style={styles.emptyCard}>
             <Ionicons name="cloud-offline-outline" size={28} color={colors.danger} />
             <Text style={[styles.empty, { color: colors.danger }]}>{error}</Text>
+            <PrimaryButton icon="refresh-outline" title="Try again" variant="secondary" onPress={refresh} style={styles.retryButton}/>
           </Card>
         ) : null}
         {!error && sessions.length === 0 && !isLoading ? (
@@ -206,6 +208,7 @@ function MiniStat({ icon, label, value, colors }) {
 }
 
 const styles = StyleSheet.create({
+    retryButton: { alignSelf: 'stretch', marginTop: 4 },
     safe: { flex: 1 },
     container: { flex: 1, padding: 20, gap: 14 },
     list: { gap: 10, paddingBottom: 24 },

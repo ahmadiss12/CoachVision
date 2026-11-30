@@ -5,6 +5,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-nat
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { LockedNotice } from '@/src/components/LockedNotice';
+import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { getExerciseMetadata } from '@/src/constants/exercise-metadata';
 import { getClientSessionDetail } from '@/src/services/api/trainer';
@@ -62,6 +63,7 @@ export function ClientSessionDetailScreen() {
             <Card style={styles.emptyCard}>
               <Ionicons name="cloud-offline-outline" size={28} color={colors.danger} />
               <Text style={[styles.centerText, { color: colors.danger }]}>{error}</Text>
+              <PrimaryButton icon="refresh-outline" title="Try again" variant="secondary" onPress={load} style={styles.retryButton}/>
             </Card>
           </View>
         </SafeAreaView>);
@@ -286,6 +288,7 @@ function InfoRow({ label, value, colors, valueColor }) {
 }
 
 const styles = StyleSheet.create({
+    retryButton: { alignSelf: 'stretch', marginTop: 4 },
     safe: { flex: 1 },
     container: { padding: 20, gap: 14, paddingBottom: 40 },
     loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },

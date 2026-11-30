@@ -118,8 +118,8 @@ def predict_rule_v1(
                 label="Recent session frequency",
                 impact=-vol_penalty,
                 detail=(
-                    f"{rolling.sessions_7d} completed session(s) in the last {window_days} days "
-                    f"(~{sessions_per_week:.1f}/week)."
+                    f"You trained {rolling.sessions_7d} "
+                    f"{'time' if rolling.sessions_7d == 1 else 'times'} in the last {window_days} days."
                 ),
             )
         )
@@ -134,8 +134,8 @@ def predict_rule_v1(
                 label="Recent hold time" if is_hold_exercise else "Recent rep volume",
                 impact=-rep_penalty,
                 detail=(
-                    f"{rolling.reps_7d} total {volume_unit} in the last {window_days} days "
-                    f"(~{round(reps_per_week)}/week); high volume adds fatigue load."
+                    f"{rolling.reps_7d} {volume_unit} in the last {window_days} days. "
+                    "That much training adds up."
                 ),
             )
         )
@@ -149,7 +149,7 @@ def predict_rule_v1(
                 key="avg_form_7d",
                 label="Recent form quality",
                 impact=-fp,
-                detail=f"Average form score over the window is {rolling.avg_form_score_7d:.1f}/100.",
+                detail=f"Your form averaged {round(rolling.avg_form_score_7d)}/100 in recent workouts.",
             )
         )
         score -= fp
@@ -160,7 +160,7 @@ def predict_rule_v1(
                 key="form_trend_7d",
                 label="Form trend",
                 impact=-10,
-                detail=f"Later sessions score lower than earlier ones (Δ ≈ {rolling.form_degradation_7d:.1f}).",
+                detail="Your latest workouts scored lower than earlier ones.",
             )
         )
         score -= 10
@@ -171,7 +171,7 @@ def predict_rule_v1(
                 key="shallow_rep_ratio",
                 label="Depth / quality reps",
                 impact=-8,
-                detail=f"{round(100 * rolling.shallow_rep_ratio_7d)}% of tracked reps were shallow or very shallow.",
+                detail=f"{round(100 * rolling.shallow_rep_ratio_7d)}% of your reps were not deep enough.",
             )
         )
         score -= 8
@@ -185,8 +185,8 @@ def predict_rule_v1(
                 label="Rep speed trend",
                 impact=-8,
                 detail=(
-                    f"Reps are ~{slow_pct}% slower than earlier sessions; "
-                    "slowing tempo at the same load indicates accumulating fatigue."
+                    f"Your reps are about {slow_pct}% slower than before, "
+                    "a common sign of tiredness."
                 ),
             )
         )
@@ -199,7 +199,7 @@ def predict_rule_v1(
                 key="rom_trend_7d",
                 label="Range-of-motion trend",
                 impact=-10,
-                detail=f"ROM across sessions is trending down (Δ ≈ {rolling.rom_trend_7d:.1f}°).",
+                detail="You're moving through a smaller range than in earlier workouts.",
             )
         )
         score -= 10
@@ -211,7 +211,7 @@ def predict_rule_v1(
                 key="no_prior_session",
                 label="Training history",
                 impact=-4,
-                detail="No earlier completed session found for this exercise; assuming unfamiliar load.",
+                detail="This is your first logged workout of this exercise, so we start carefully.",
             )
         )
         score -= 4
@@ -221,7 +221,7 @@ def predict_rule_v1(
                 key="same_day_repeat",
                 label="Recovery spacing",
                 impact=-10,
-                detail="Another session for this exercise ended very recently.",
+                detail="You already did this exercise a short while ago.",
             )
         )
         score -= 10
@@ -232,7 +232,10 @@ def predict_rule_v1(
                 key="recovery_days",
                 label="Recovery spacing",
                 impact=bonus,
-                detail=f"About {rolling.days_since_last_session} day(s) since the last session for this lift.",
+                detail=(
+                    f"{rolling.days_since_last_session} "
+                    f"{'day' if rolling.days_since_last_session == 1 else 'days'} of rest since you last did this exercise."
+                ),
             )
         )
         score += bonus
@@ -313,7 +316,7 @@ def predict_rule_v1(
                 key="stress",
                 label="Stress",
                 impact=-10,
-                detail=f"Reported stress {stress}/5 adds central fatigue risk.",
+                detail=f"Stress at {stress}/5 makes hard training feel harder.",
             )
         )
         score -= 10

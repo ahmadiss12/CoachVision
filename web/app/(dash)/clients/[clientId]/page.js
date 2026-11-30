@@ -149,7 +149,7 @@ export default function ClientDetailPage() {
         </div>
       </div>
 
-      <div className="card" style={{ padding: 0 }}>
+      <div className="card" style={{ padding: 0 }} tabIndex={0} role="region" aria-label="Sessions">
         {sessions.length === 0 ? (
           <p className="empty">No completed workouts yet.</p>
         ) : (

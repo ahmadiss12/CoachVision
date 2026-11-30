@@ -340,6 +340,7 @@ const styles = StyleSheet.create({
     },
     modalTitle: { fontSize: 18, fontWeight: '900' },
     modalError: { fontSize: 13, fontWeight: '700' },
-    modalActions: { flexDirection: 'row', gap: 10 },
-    modalAction: { flex: 1 },
+    // Stacked so neither label is cut off on narrow phones; the destructive action sits on top.
+    modalActions: { flexDirection: 'column-reverse', gap: 10 },
+    modalAction: { alignSelf: 'stretch' },
 });

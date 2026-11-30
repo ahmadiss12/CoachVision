@@ -35,11 +35,17 @@ async function rawRequest(path, { method = 'GET', body, accessToken } = {}) {
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
 
-  const response = await fetch(`${API_ORIGIN}${API_PREFIX}${path}`, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  let response;
+  try {
+    response = await fetch(`${API_ORIGIN}${API_PREFIX}${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    // The browser's own text here is "Failed to fetch", which tells people nothing.
+    throw new ApiError("Can't reach CoachVision. Check your internet connection and try again.", 0, null);
+  }
 
   let payload = null;
   const contentType = response.headers.get('content-type') || '';
@@ -49,7 +55,9 @@ async function rawRequest(path, { method = 'GET', body, accessToken } = {}) {
   if (!response.ok) {
     const message =
       (payload && typeof payload.detail === 'string' && payload.detail) ||
-      `Request failed (${response.status})`;
+      (response.status >= 500
+        ? 'CoachVision is having trouble right now. Try again in a minute.'
+        : `Request failed (${response.status})`);
     throw new ApiError(message, response.status, payload);
   }
   return payload;

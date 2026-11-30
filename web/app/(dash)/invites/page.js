@@ -90,7 +90,7 @@ export default function InvitesPage() {
         </PlanNotice>
       ) : null}
 
-      <div className="card" style={{ padding: 0 }}>
+      <div className="card" style={{ padding: 0 }} tabIndex={0} role="region" aria-label="Invite codes">
         {invites.length === 0 ? (
           <p className="empty">No invites yet — create a code and send it to your client.</p>
         ) : (

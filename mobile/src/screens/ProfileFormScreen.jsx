@@ -27,6 +27,9 @@ function parseYmdToDate(ymd) {
     return new Date(y, m - 1, d);
 }
 
+// Where the date picker opens when nothing is chosen yet; never saved on its own.
+const PICKER_START_DATE = new Date(2000, 0, 1);
+
 function formatYmd(d) {
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -38,12 +41,14 @@ export function ProfileFormScreen({ mode }) {
     const router = useRouter();
     const { profile, saveProfile, themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
-    const [dobDate, setDobDate] = useState(() => profile?.dateOfBirth ? parseYmdToDate(profile.dateOfBirth) : new Date(2000, 0, 1));
+    // No pre-filled birth date: a default would be saved as if the person had entered it.
+    const [dobDate, setDobDate] = useState(() => profile?.dateOfBirth ? parseYmdToDate(profile.dateOfBirth) : null);
     const [iosPickerVisible, setIosPickerVisible] = useState(false);
     const [heightCm, setHeightCm] = useState(profile?.heightCm ? String(profile.heightCm) : '');
     const [weightKg, setWeightKg] = useState(profile?.weightKg ? String(profile.weightKg) : '');
     const [bodyFatPercent, setBodyFatPercent] = useState(profile?.bodyFatPercent ? String(profile.bodyFatPercent) : '');
     const [formError, setFormError] = useState(null);
+    const [fieldErrors, setFieldErrors] = useState({});
     const bmiPreview = useMemo(() => {
         const h = toNumber(heightCm);
         const w = toNumber(weightKg);
@@ -62,7 +67,7 @@ export function ProfileFormScreen({ mode }) {
     const openDobPicker = () => {
         if (Platform.OS === 'android') {
             DateTimePickerAndroid.open({
-                value: dobDate,
+                value: dobDate ?? PICKER_START_DATE,
                 mode: 'date',
                 maximumDate: maximumDob,
                 onChange: (_event, date) => {
@@ -82,26 +87,37 @@ export function ProfileFormScreen({ mode }) {
         const parsedHeight = toNumber(heightCm);
         const parsedWeight = toNumber(weightKg);
         const parsedBodyFat = toNumber(bodyFatPercent);
-        const dobString = formatYmd(dobDate);
-        if (Number.isNaN(dobDate.getTime())) {
-            setFormError('Please choose a valid date of birth.');
-            return;
+        // Every field is required: empty values must never be replaced by made-up ones.
+        const errors = {};
+        if (!dobDate || Number.isNaN(dobDate.getTime())) {
+            errors.dob = 'Choose your date of birth.';
         }
-        if (heightCm && (parsedHeight < 80 || parsedHeight > 260)) {
-            setFormError('Height looks invalid. Use centimeters (80-260).');
-            return;
+        if (!heightCm.trim()) {
+            errors.height = 'Enter your height in cm.';
         }
-        if (weightKg && (parsedWeight < 20 || parsedWeight > 400)) {
-            setFormError('Weight looks invalid. Use kilograms (20-400).');
-            return;
+        else if (parsedHeight < 80 || parsedHeight > 260) {
+            errors.height = 'Height should be between 80 and 260 cm.';
         }
-        if (bodyFatPercent && (parsedBodyFat < 0 || parsedBodyFat > 70)) {
-            setFormError('Body fat should be between 0% and 70%.');
+        if (!weightKg.trim()) {
+            errors.weight = 'Enter your weight in kg.';
+        }
+        else if (parsedWeight < 20 || parsedWeight > 400) {
+            errors.weight = 'Weight should be between 20 and 400 kg.';
+        }
+        if (!bodyFatPercent.trim()) {
+            errors.bodyFat = 'Enter your body fat %. A rough guess is fine.';
+        }
+        else if (parsedBodyFat < 1 || parsedBodyFat > 70) {
+            errors.bodyFat = 'Body fat should be between 1% and 70%.';
+        }
+        setFieldErrors(errors);
+        if (Object.keys(errors).length > 0) {
+            setFormError('Fix the highlighted fields to continue.');
             return;
         }
         setFormError(null);
         saveProfile({
-            dateOfBirth: dobString,
+            dateOfBirth: formatYmd(dobDate),
             heightCm: parsedHeight,
             weightKg: parsedWeight,
             bodyFatPercent: parsedBodyFat,
@@ -131,8 +147,10 @@ export function ProfileFormScreen({ mode }) {
             {Platform.OS === 'web' ? (
               createElement('input', {
                   type: 'date',
-                  value: formatYmd(dobDate),
+                  value: dobDate ? formatYmd(dobDate) : '',
                   max: formatYmd(maximumDob),
+                  'aria-label': 'Date of birth',
+                  'aria-invalid': fieldErrors.dob ? 'true' : undefined,
                   onChange: (e) => {
                       const v = e.currentTarget.value;
                       if (v) {
@@ -147,7 +165,7 @@ export function ProfileFormScreen({ mode }) {
                       borderRadius: 8,
                       borderWidth: 1,
                       borderStyle: 'solid',
-                      borderColor: colors.border,
+                      borderColor: fieldErrors.dob ? colors.danger : colors.border,
                       backgroundColor: colors.surface,
                       color: colors.textPrimary,
                       paddingLeft: 14,
@@ -156,23 +174,24 @@ export function ProfileFormScreen({ mode }) {
                       boxSizing: 'border-box',
                   },
               })
-            ) : (<Pressable onPress={openDobPicker} style={({ pressed }) => [
+            ) : (<Pressable onPress={openDobPicker} accessibilityRole="button" accessibilityLabel={dobDate ? `Date of birth, ${formatYmd(dobDate)}` : 'Choose your date of birth'} style={({ pressed }) => [
                     styles.dobField,
                     {
-                        borderColor: colors.border,
+                        borderColor: fieldErrors.dob ? colors.danger : colors.border,
                         backgroundColor: colors.surface,
                         opacity: pressed ? 0.9 : 1,
                     },
                 ]}>
                 <Ionicons name="calendar-outline" size={18} color={colors.brandAlt} />
-                <Text style={[styles.dobValue, { color: colors.textPrimary }]}>{formatYmd(dobDate)}</Text>
+                <Text style={[styles.dobValue, { color: dobDate ? colors.textPrimary : colors.textSecondary }]}>{dobDate ? formatYmd(dobDate) : 'Choose a date'}</Text>
                 <Ionicons name="chevron-down" size={18} color={colors.textSecondary} />
               </Pressable>)}
+            {fieldErrors.dob ? <Text style={[styles.fieldError, { color: colors.danger }]}>{fieldErrors.dob}</Text> : null}
           </View>
 
-          <Input icon="resize-outline" label="Height (cm)" value={heightCm} keyboardType="numeric" placeholder="e.g. 175" onChangeText={setHeightCm}/>
-          <Input icon="scale-outline" label="Weight (kg)" value={weightKg} keyboardType="numeric" placeholder="e.g. 72" onChangeText={setWeightKg}/>
-          <Input icon="water-outline" label="Body fat (%)" value={bodyFatPercent} keyboardType="numeric" placeholder="e.g. 18" onChangeText={setBodyFatPercent}/>
+          <Input icon="resize-outline" label="Height (cm)" value={heightCm} keyboardType="numeric" placeholder="e.g. 175" onChangeText={setHeightCm} error={fieldErrors.height}/>
+          <Input icon="scale-outline" label="Weight (kg)" value={weightKg} keyboardType="numeric" placeholder="e.g. 72" onChangeText={setWeightKg} error={fieldErrors.weight}/>
+          <Input icon="water-outline" label="Body fat (%)" value={bodyFatPercent} keyboardType="numeric" placeholder="e.g. 18" onChangeText={setBodyFatPercent} error={fieldErrors.bodyFat} hint="Not sure? A rough guess is fine. You can change it later."/>
         </Card>
 
         {Platform.OS === 'ios' ? (<Modal animationType="slide" transparent visible={iosPickerVisible} onRequestClose={() => setIosPickerVisible(false)}>
@@ -183,12 +202,12 @@ export function ProfileFormScreen({ mode }) {
                     <Text style={[styles.modalAction, { color: colors.textSecondary }]}>Cancel</Text>
                   </Pressable>
                   <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>Date of birth</Text>
-                  <Pressable onPress={() => setIosPickerVisible(false)} hitSlop={12}>
+                  <Pressable onPress={() => { setDobDate((current) => current ?? PICKER_START_DATE); setIosPickerVisible(false); }} hitSlop={12}>
                     <Text style={[styles.modalAction, { color: colors.brandAlt, fontWeight: '700' }]}>Done</Text>
                   </Pressable>
                 </View>
                 <DateTimePicker
-                  value={dobDate}
+                  value={dobDate ?? PICKER_START_DATE}
                   mode="date"
                   display="spinner"
                   themeVariant={themeMode === 'dark' ? 'dark' : 'light'}
@@ -237,6 +256,7 @@ const styles = StyleSheet.create({
     bmiValue: { fontSize: 30, fontWeight: '900', marginTop: 6 },
     bmiCategory: { marginTop: 4, marginBottom: 4 },
     errorText: { fontSize: 13, fontWeight: '700' },
+    fieldError: { fontSize: 13, fontWeight: '600', lineHeight: 18 },
     dobBlock: { gap: 8 },
     dobLabel: { fontSize: 13, fontWeight: '700' },
     dobField: {
