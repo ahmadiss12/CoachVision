@@ -16,6 +16,8 @@
   /* Red text, and the filled red used for badges and destructive fills (white on it is 4.83:1). */
   --danger: #ef4444;
   --danger-strong: #dc2626;
+  /* Field outlines: 3:1 or more against the field and the card around it. */
+  --field-border: #66766e;
   --radius: 12px;
   color-scheme: dark;
 }
@@ -42,6 +44,23 @@ a {
 
 button {
   font-family: inherit;
+}
+
+/* Keyboard focus: a 2px accent ring with a 2px gap on links, buttons, fields and focusable regions. */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* Items in lists that clip their edges draw the ring inside, so it is never cut off. */
+.conversation-item:focus-visible,
+.card[tabindex]:focus-visible,
+.inset-focus:focus-visible {
+  outline-offset: -4px;
 }
 
 /* ---------- Layout ---------- */
@@ -410,12 +429,16 @@ tr.clickable:hover td {
 .select {
   width: 100%;
   background: var(--surface-alt);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   color: var(--text);
   border-radius: 9px;
   padding: 10px 12px;
   font-size: 14px;
-  outline: none;
+}
+
+.input::placeholder {
+  color: var(--text-dim);
+  opacity: 1;
 }
 
 .input:focus,
