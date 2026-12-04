@@ -54,6 +54,7 @@ export function TrainerDashboardCard({ compact = false }) {
             <View style={styles.actions}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="Open the trainer dashboard"
                 onPress={openDashboard}
                 style={({ pressed }) => [
                     styles.primaryAction,
@@ -72,7 +73,7 @@ export function TrainerDashboardCard({ compact = false }) {
                     { borderColor: colors.border, opacity: pressed ? 0.85 : 1 },
                 ]}
               >
-                <Ionicons name="share-outline" size={17} color={colors.brandAlt} />
+                <Ionicons name="share-outline" size={17} color={colors.brandAlt} aria-hidden />
               </Pressable>
             </View>
           </View>
@@ -83,7 +84,7 @@ export function TrainerDashboardCard({ compact = false }) {
       <Card style={styles.card}>
         <View style={styles.header}>
           <View style={[styles.icon, { backgroundColor: `${colors.brandAlt}22` }]}>
-            <Ionicons name="desktop-outline" size={20} color={colors.brandAlt} />
+            <Ionicons name="desktop-outline" size={20} color={colors.brandAlt} aria-hidden />
           </View>
           <View style={styles.headerCopy}>
             <Text style={[styles.title, { color: colors.textPrimary }]}>Trainer dashboard</Text>
@@ -94,7 +95,7 @@ export function TrainerDashboardCard({ compact = false }) {
         </View>
 
         <View style={[styles.urlPill, { backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}>
-          <Ionicons name="link-outline" size={15} color={colors.textSecondary} />
+          <Ionicons name="link-outline" size={15} color={colors.textSecondary} aria-hidden />
           <Text
             style={[styles.urlText, { color: colors.textSecondary }]}
             numberOfLines={1}
@@ -107,6 +108,7 @@ export function TrainerDashboardCard({ compact = false }) {
         <View style={styles.actions}>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="Open the trainer dashboard"
             onPress={openDashboard}
             style={({ pressed }) => [
                 styles.primaryAction,
@@ -118,13 +120,14 @@ export function TrainerDashboardCard({ compact = false }) {
           </Pressable>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="Send the dashboard link"
             onPress={shareDashboard}
             style={({ pressed }) => [
                 styles.secondaryAction,
                 { borderColor: colors.border, opacity: pressed ? 0.85 : 1 },
             ]}
           >
-            <Ionicons name="share-outline" size={16} color={colors.brandAlt} />
+            <Ionicons name="share-outline" size={16} color={colors.brandAlt} aria-hidden />
             <Text style={[styles.secondaryActionText, { color: colors.textPrimary }]}>
               Send link
             </Text>
