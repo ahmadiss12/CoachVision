@@ -197,7 +197,9 @@ class InviteResponse(BaseModel):
 
 
 class InviteAcceptRequest(BaseModel):
-    token: str = Field(min_length=1)
+    # An 8-character code ("K7QF-4MZ2", any case, spaces or dashes allowed)
+    # or an older long token typed exactly.
+    token: str = Field(min_length=1, max_length=200)
 
 
 class InviteAcceptResponse(BaseModel):
@@ -252,6 +254,11 @@ class TrainerClientResponse(BaseModel):
     email: str
     status: str
     linked_at: datetime = Field(alias="linkedAt")
+    # Activity over the client's completed workouts. On /me/trainers these
+    # keep their defaults (a client doesn't see their coach's activity).
+    last_workout_at: datetime | None = Field(default=None, alias="lastWorkoutAt")
+    workouts_last_7_days: int = Field(default=0, alias="workoutsLast7Days")
+    avg_form_score_7d: int | None = Field(default=None, alias="avgFormScore7d")
 
 
 class ProgramExerciseInput(BaseModel):
