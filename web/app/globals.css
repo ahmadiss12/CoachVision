@@ -516,6 +516,17 @@ label.field {
   text-decoration-color: currentColor;
 }
 
+/* Invite codes: one line, monospace, and one click selects the whole code. */
+.invite-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
 .mono {
   font-family: Consolas, monospace;
   font-size: 13px;

@@ -2,15 +2,48 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import { formatDate } from '@/lib/format';
 import { ErrorBox } from '@/components/ErrorBox';
 
 const STATUS_TONES = { pending: 'warning', accepted: 'success', revoked: 'danger', expired: 'dim' };
+
+async function copyWithClipboardApi(text) {
+  try {
+    if (!navigator.clipboard?.writeText) return false;
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Older browsers and non-secure pages: copy through a hidden, selected text field. */
+function copyWithSelection(text) {
+  const field = document.createElement('textarea');
+  field.value = text;
+  field.setAttribute('readonly', '');
+  field.style.position = 'fixed';
+  field.style.top = '0';
+  field.style.left = '0';
+  field.style.opacity = '0';
+  document.body.appendChild(field);
+  field.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  field.remove();
+  return ok;
+}
 
 export default function InvitesPage() {
   const [invites, setInvites] = useState([]);
   const [error, setError] = useState(null);
   const [isCreating, setIsCreating] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
+  const [copyStatus, setCopyStatus] = useState('');
 
   const refresh = useCallback(() => {
     api('/trainer/invites')
@@ -46,13 +79,20 @@ export default function InvitesPage() {
   };
 
   const copy = async (invite) => {
-    try {
-      await navigator.clipboard.writeText(invite.token);
-      setCopiedId(invite.id);
-      setTimeout(() => setCopiedId(null), 1500);
-    } catch {
-      // clipboard unavailable — user can select manually
+    setError(null);
+    const copied = (await copyWithClipboardApi(invite.token)) || copyWithSelection(invite.token);
+    if (!copied) {
+      setCopyStatus('');
+      setError("Couldn't copy the code. Click the code to select it, then copy it yourself.");
+      return;
     }
+    setCopiedId(invite.id);
+    // Announced by the screen reader through the status region below.
+    setCopyStatus('Code copied');
+    setTimeout(() => {
+      setCopiedId((current) => (current === invite.id ? null : current));
+      setCopyStatus('');
+    }, 2000);
   };
 
   return (
@@ -67,6 +107,9 @@ export default function InvitesPage() {
         </button>
       </div>
       {error ? <ErrorBox>{error}</ErrorBox> : null}
+      <p className="sr-only" role="status">
+        {copyStatus}
+      </p>
 
       <div className="card" style={{ padding: 0 }} tabIndex={0} role="region" aria-label="Invite codes">
         {invites.length === 0 ? (
@@ -87,19 +130,26 @@ export default function InvitesPage() {
             <tbody>
               {invites.map((invite) => (
                 <tr key={invite.id}>
-                  <td className="mono">{invite.token}</td>
+                  <td>
+                    <span className="invite-code">{invite.token}</span>
+                  </td>
                   <td>
                     <span className={`badge ${STATUS_TONES[invite.status] ?? 'dim'}`}>{invite.status}</span>
                   </td>
-                  <td className="muted">{new Date(invite.expiresAt).toLocaleDateString()}</td>
+                  <td className="muted nowrap">{formatDate(invite.expiresAt)}</td>
                   <td className="muted">{invite.email || 'anyone'}</td>
                   <td style={{ textAlign: 'right' }}>
                     {invite.status === 'pending' ? (
                       <span className="row" style={{ justifyContent: 'flex-end' }}>
-                        <button className="btn secondary small" onClick={() => copy(invite)}>
-                          {copiedId === invite.id ? 'Copied!' : 'Copy'}
+                        <button
+                          type="button"
+                          className="btn secondary small"
+                          aria-label={`Copy code ${invite.token}`}
+                          onClick={() => copy(invite)}
+                        >
+                          {copiedId === invite.id ? 'Copied' : 'Copy'}
                         </button>
-                        <button className="btn danger small" onClick={() => revoke(invite)}>
+                        <button type="button" className="btn danger small" onClick={() => revoke(invite)}>
                           Revoke
                         </button>
                       </span>
