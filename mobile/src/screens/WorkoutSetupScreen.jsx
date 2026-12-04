@@ -11,7 +11,7 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { getExerciseMetadata, supportsExternalLoad } from '../constants/exercise-metadata';
 import {
     buildSuggestedRepTarget,
-    fatigueLabel,
+    fatigueHeadline,
     findLatestSessionForExercise,
 } from '../services/fatigue-plan';
 import { useAppState } from '../state/app-state';
@@ -476,8 +476,8 @@ export function WorkoutSetupScreen() {
                   {isCheckingReadiness
                     ? 'Updating automatically...'
                     : activeFatiguePrediction
-                        ? fatigueLabel(activeFatiguePrediction.fatigueLevel)
-                        : 'Auto check starts after selection'}
+                        ? fatigueHeadline(activeFatiguePrediction.fatigueLevel)
+                        : 'Set your sleep, soreness and stress below'}
                 </Text>
               </View>
               <View style={[styles.scorePill, { borderColor: colors.border, backgroundColor: colors.surfaceAlt }]}>
@@ -488,7 +488,7 @@ export function WorkoutSetupScreen() {
                     {activeFatiguePrediction?.readinessScore ?? '--'}
                   </Text>
                 )}
-                <Text style={[styles.scoreLabel, { color: colors.textSecondary }]}>readiness</Text>
+                <Text style={[styles.scoreLabel, { color: colors.textSecondary }]}>ready /100</Text>
               </View>
             </View>
 
@@ -645,7 +645,7 @@ export function WorkoutSetupScreen() {
             <View style={[styles.autoCheckRow, { borderColor: colors.border }]}>
               <Ionicons name={isCheckingReadiness ? 'sync-outline' : 'checkmark-circle-outline'} size={17} color={isCheckingReadiness ? colors.warning : colors.success} />
               <Text style={[styles.autoCheckText, { color: colors.textSecondary }]}>
-                {isCheckingReadiness ? 'Recalculating from your latest inputs' : 'Fatigue check updates automatically'}
+                {isCheckingReadiness ? 'Updating...' : 'Updates as you change these'}
               </Text>
             </View>
           </View>

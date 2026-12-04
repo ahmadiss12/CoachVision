@@ -868,7 +868,7 @@ export function AppStateProvider({ children }) {
                 }
             }
             if (!silent) {
-                setLatestError(requestError?.message || 'Unable to check fatigue readiness.');
+                setLatestError(requestError?.message || "Couldn't check how ready you are. Try again.");
             }
             return null;
         }

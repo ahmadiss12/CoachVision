@@ -45,7 +45,7 @@ export function buildSuggestedRepTarget({
   return {
     targetReps: Math.max(minimum, baseReps + (meta.measurementType === 'hold' ? 5 : baseReps >= 10 ? 2 : 1)),
     label: 'Progress target',
-    detail: 'Readiness looks good, so try to match or slightly beat last time.',
+    detail: "You're fresh, so try to match or slightly beat last time.",
     unit,
   };
 }
@@ -59,6 +59,17 @@ export function fatigueLabel(level) {
     return 'Fresh';
   }
   return 'A bit tired';
+}
+
+// The headline leads with what to do, not a technical term.
+export function fatigueHeadline(level) {
+  if (level === 'high') {
+    return "You're very tired: go easy or rest today";
+  }
+  if (level === 'low') {
+    return "You're fresh: go for your full workout";
+  }
+  return "You're a bit tired: keep today light";
 }
 
 // A form score of 0 (or none) means the camera could not score the set,

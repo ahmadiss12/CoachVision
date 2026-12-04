@@ -9,6 +9,7 @@ import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { TrainerDashboardCard } from '@/src/components/TrainerDashboardCard';
 import { listClients } from '@/src/services/api/trainer';
+import { isScored } from '@/src/services/fatigue-plan';
 import { formatDate, toDate } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 import { usePlan } from '@/src/state/use-plan';
@@ -31,7 +32,7 @@ function describeClientActivity(client, now = new Date()) {
     const ago = daysAgo(client.lastWorkoutAt, now);
     const when = ago === 0 ? 'today' : ago === 1 ? 'yesterday' : formatDate(client.lastWorkoutAt, now);
     const parts = [`Last workout ${when}`, `${client.workoutsLast7Days ?? 0} this week`];
-    if (client.avgFormScore7d !== null && client.avgFormScore7d !== undefined) {
+    if (isScored(client.avgFormScore7d)) {
         parts.push(`avg ${Math.round(client.avgFormScore7d)}`);
     }
     return parts.join(' · ');
