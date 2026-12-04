@@ -1,14 +1,28 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
+import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { assignProgram } from '@/src/services/api/programs';
 import { listClients } from '@/src/services/api/trainer';
+import { formatDate, toDate } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
+
+/** "Week 1 started Mon 30 Nov." (or "starts" when the Monday is still ahead). */
+function startSentence(startDate) {
+    const start = toDate(startDate);
+    if (!start) {
+        return 'The plan starts this week.';
+    }
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const verb = start > today ? 'starts' : 'started';
+    return `Week 1 ${verb} ${formatDate(start)}.`;
+}
 
 export function AssignProgramScreen() {
     const router = useRouter();
@@ -17,6 +31,8 @@ export function AssignProgramScreen() {
     const colors = getThemeColors(themeMode);
     const [clients, setClients] = useState([]);
     const [assigningId, setAssigningId] = useState(null);
+    const [assigned, setAssigned] = useState(null);
+    const [error, setError] = useState('');
 
     const refresh = useCallback(async () => {
         try {
@@ -39,15 +55,16 @@ export function AssignProgramScreen() {
 
     const assign = async (client) => {
         setAssigningId(client.clientId);
+        setError('');
         try {
-            await assignProgram(programId, client.clientId);
-            Alert.alert(
-                'Assigned!',
-                `${client.displayName} starts "${programName}" today. Any previous plan was replaced.`,
-                [{ text: 'OK', onPress: () => router.back() }],
-            );
+            const result = await assignProgram(programId, client.clientId);
+            setAssigned({ clientName: client.displayName, startDate: result?.startDate ?? null });
         } catch (err) {
-            Alert.alert('Failed', err?.message || 'Could not assign the program.');
+            setError(
+                err?.message
+                    ? `Could not assign the program to ${client.displayName}. ${err.message}`
+                    : `Could not assign the program to ${client.displayName}. Try again.`,
+            );
         } finally {
             setAssigningId(null);
         }
@@ -61,7 +78,32 @@ export function AssignProgramScreen() {
           title="Assign program"
           subtitle={programName ? `Choose who trains "${programName}".` : 'Choose a client.'}
         />
-        {clients.length === 0 ? (
+        {error ? (
+          <Text accessibilityRole="alert" style={[styles.error, { color: colors.danger }]}>{error}</Text>
+        ) : null}
+        {assigned ? (
+          <Card style={[styles.doneCard, { borderColor: colors.success ?? colors.brandAlt }]}>
+            <View style={styles.doneHeader}>
+              <Ionicons name="checkmark-circle" size={26} color={colors.success ?? colors.brandAlt} />
+              <Text accessibilityRole="alert" style={[styles.doneTitle, { color: colors.textPrimary }]}>
+                Assigned to {assigned.clientName}
+              </Text>
+            </View>
+            <Text style={[styles.doneText, { color: colors.textSecondary }]}>
+              {[
+                  startSentence(assigned.startDate),
+                  programName ? `"${programName}" repeats until you assign a different program.` : null,
+                  'Any previous plan was replaced.',
+              ].filter(Boolean).join(' ')}
+            </Text>
+            <PrimaryButton
+              title="Done"
+              accessibilityRole="button"
+              accessibilityLabel="Done"
+              onPress={() => router.back()}
+            />
+          </Card>
+        ) : clients.length === 0 ? (
           <Card style={styles.emptyCard}>
             <Ionicons name="people-outline" size={28} color={colors.textSecondary} />
             <Text style={[styles.empty, { color: colors.textSecondary }]}>
@@ -75,7 +117,13 @@ export function AssignProgramScreen() {
             contentContainerStyle={styles.list}
             showsVerticalScrollIndicator={false}
             renderItem={({ item }) => (
-              <Pressable onPress={() => assign(item)} disabled={assigningId !== null}>
+              <Pressable
+                onPress={() => assign(item)}
+                disabled={assigningId !== null}
+                accessibilityRole="button"
+                accessibilityLabel={`Assign to ${item.displayName}`}
+                accessibilityState={{ disabled: assigningId !== null, busy: assigningId === item.clientId }}
+              >
                 <Card style={styles.item}>
                   <View style={[styles.itemIcon, { backgroundColor: `${colors.brandAlt}22` }]}>
                     <Ionicons name="person-outline" size={20} color={colors.brandAlt} />
@@ -114,6 +162,11 @@ const styles = StyleSheet.create({
     itemTitle: { fontWeight: '900', fontSize: 15, textTransform: 'capitalize' },
     itemSub: { fontSize: 12, marginTop: 2 },
     assigning: { fontSize: 12, fontWeight: '900' },
+    error: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
+    doneCard: { gap: 12 },
+    doneHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    doneTitle: { flex: 1, fontSize: 18, fontWeight: '900' },
+    doneText: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
     emptyCard: { alignItems: 'center', gap: 10, paddingVertical: 28 },
     empty: { textAlign: 'center', lineHeight: 20 },
 });

@@ -4,10 +4,40 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card } from '@/src/components/Card';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
-import { getTodayPlan } from '@/src/services/api/programs';
+import { getTodayPlan, splitDayIndex, WEEKDAY_NAMES } from '@/src/services/api/programs';
+import { formatDate, toDate } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 
 const LEVEL_TONES = { low: 'success', moderate: 'warning', high: 'danger' };
+
+/**
+ * "Wednesday · Week 1 of 2", "Wednesday" (1-week program) or "Rest day · Wednesday".
+ * Older assignments that started mid-week don't line up with weekdays, so they keep "Day N of M".
+ */
+function planTitle(plan) {
+    const start = toDate(plan.startDate);
+    if (!plan.dayIndex) {
+        return start && start > new Date() ? `Starts ${formatDate(start)}` : 'Rest day';
+    }
+    const startsOnMonday = start ? start.getDay() === 1 : false;
+    if (!startsOnMonday) {
+        return plan.restDay ? 'Rest day' : `Day ${plan.dayIndex} of ${plan.cycleLength}`;
+    }
+    const { week, weekday } = splitDayIndex(plan.dayIndex);
+    const weekdayName = WEEKDAY_NAMES[weekday];
+    if (plan.restDay) {
+        return `Rest day · ${weekdayName}`;
+    }
+    const totalWeeks = Math.max(1, Math.round((plan.cycleLength || 7) / 7));
+    return totalWeeks > 1 ? `${weekdayName} · Week ${week} of ${totalWeeks}` : weekdayName;
+}
+
+function restMessage(plan) {
+    if (!plan.dayIndex && plan.startDate) {
+        return `Your plan starts on ${formatDate(plan.startDate)}.`;
+    }
+    return plan.message || 'No training today. Rest and recover.';
+}
 
 export function TodayPlanCard({ colors, onPlanChange }) {
     const router = useRouter();
@@ -55,6 +85,7 @@ export function TodayPlanCard({ colors, onPlanChange }) {
             pathname: '/(app)/workout-setup',
             params: {
                 exerciseId: item.exerciseId,
+                targetSets: String(item.adjustedSets),
                 targetReps: String(item.adjustedReps),
                 externalLoadKg: item.externalLoadKg != null ? String(item.externalLoadKg) : undefined,
                 assignmentId: plan.assignmentId ?? undefined,
@@ -73,7 +104,7 @@ export function TodayPlanCard({ colors, onPlanChange }) {
               Today&apos;s plan · {plan.programName}
             </Text>
             <Text style={[styles.title, { color: colors.textPrimary }]}>
-              {plan.restDay ? 'Rest day' : `Day ${plan.dayIndex} of ${plan.cycleLength}`}
+              {planTitle(plan)}
             </Text>
             {plan.trainerName ? (
               <Text style={[styles.coach, { color: colors.textSecondary }]}>Coach: {plan.trainerName}</Text>
@@ -83,7 +114,7 @@ export function TodayPlanCard({ colors, onPlanChange }) {
 
         {plan.restDay ? (
           <Text style={[styles.restText, { color: colors.textSecondary }]}>
-            {plan.message || 'Recover well — no exercises scheduled today.'}
+            {restMessage(plan)}
           </Text>
         ) : (
           plan.exercises.map((item) => {
@@ -133,6 +164,8 @@ export function TodayPlanCard({ colors, onPlanChange }) {
           <PrimaryButton
             icon="play-circle-outline"
             title={`Start with ${firstExercise.exerciseName}`}
+            accessibilityRole="button"
+            accessibilityLabel={`Start with ${firstExercise.exerciseName}`}
             onPress={() => startExercise(firstExercise)}
           />
         ) : null}
