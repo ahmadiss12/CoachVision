@@ -28,7 +28,6 @@ export function ScreenHeader({ title, subtitle, icon, eyebrow, right, showBack =
             <Pressable
               accessibilityLabel="Go back"
               accessibilityRole="button"
-              hitSlop={10}
               onPress={handleBack}
               style={({ pressed }) => [
                 styles.backButton,
@@ -39,13 +38,20 @@ export function ScreenHeader({ title, subtitle, icon, eyebrow, right, showBack =
                 },
               ]}
             >
-              <Ionicons name="chevron-back" size={22} color={palette.brandAlt} />
+              <Ionicons name="chevron-back" size={22} color={palette.brandAlt} aria-hidden />
             </Pressable>
           ) : null}
-          {icon ? <IconBadge name={icon} /> : null}
+          {/* The back button already leads the row; a second, decorative tile would crowd the title. */}
+          {icon && !showBack ? <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><IconBadge name={icon} /></View> : null}
           <View style={styles.copy}>
             {eyebrow ? <Text style={[styles.eyebrow, { color: palette.brandAlt }]}>{eyebrow}</Text> : null}
-            <Text style={[styles.title, { color: palette.textPrimary }]}>{title}</Text>
+            <Text
+              accessibilityRole="header"
+              aria-level={1}
+              style={[styles.title, showBack && styles.titleCompact, { color: palette.textPrimary }]}
+            >
+              {title}
+            </Text>
           </View>
           {right}
         </View>
@@ -68,9 +74,10 @@ const styles = StyleSheet.create({
         flex: 1,
         minWidth: 0,
     },
+    // A real 44x44 target (WCAG 2.5.8), not a smaller box stretched with hitSlop.
     backButton: {
-        width: 42,
-        height: 42,
+        width: 44,
+        height: 44,
         borderRadius: 8,
         borderWidth: 1,
         alignItems: 'center',
@@ -86,6 +93,11 @@ const styles = StyleSheet.create({
         fontSize: 29,
         lineHeight: 34,
         fontWeight: '900',
+    },
+    // Sub-pages: one line for most titles at 390 px; longer ones wrap, never truncate.
+    titleCompact: {
+        fontSize: 24,
+        lineHeight: 30,
     },
     subtitle: {
         fontSize: 15,
