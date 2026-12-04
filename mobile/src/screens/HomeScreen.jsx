@@ -281,6 +281,13 @@ function ReminderRow({ icon, text, color, colors }) {
     );
 }
 
+/** "4 sets × 15 reps", "5 sets × 40 sec", "4 sets × 10 each leg". */
+function describeSets(item) {
+    const reps = String(item.reps ?? '').trim();
+    const unit = /^\d+(\s*-\s*\d+)?$/.test(reps) ? ' reps' : '';
+    return `${item.sets} sets × ${reps}${unit}`;
+}
+
 function TrainingRow({ item, colors }) {
     return (
       <View style={[styles.trainingRow, { borderTopColor: colors.border }]}>
@@ -290,7 +297,7 @@ function TrainingRow({ item, colors }) {
         <View style={styles.trainingCopy}>
           <Text style={[styles.trainingName, { color: colors.textPrimary }]}>{item.name}</Text>
           <Text style={[styles.trainingDetail, { color: colors.textSecondary }]}>
-            {item.sets} sets | {item.reps}
+            {describeSets(item)}
           </Text>
         </View>
         <Text style={[styles.intensityBadge, { color: colors.textPrimary, borderColor: colors.border }]}>

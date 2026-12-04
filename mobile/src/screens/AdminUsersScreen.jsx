@@ -230,7 +230,7 @@ export function AdminUsersScreen() {
                           {item.displayName}
                           {isMe ? '  (you)' : ''}
                         </Text>
-                        <Text style={[styles.itemSub, { color: colors.textSecondary }]} numberOfLines={1}>{item.email}</Text>
+                        <Text style={[styles.itemSub, { color: colors.textSecondary }]} numberOfLines={1} ellipsizeMode="middle">{item.email}</Text>
                         <Text style={[styles.itemSub, { color: colors.textSecondary }]}>
                           <Text style={[styles.roleInline, { color: colors.textPrimary }]}>{ROLES.find((r) => r.id === item.role)?.label ?? item.role}</Text>
                           {` · Joined ${formatDate(item.createdAt)}`}
@@ -382,7 +382,7 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     itemCopy: { flex: 1, minWidth: 0 },
-    itemTitle: { fontWeight: '900', fontSize: 15, textTransform: 'capitalize' },
+    itemTitle: { fontWeight: '900', fontSize: 15 },
     itemSub: { fontSize: 12, marginTop: 2 },
     emptyCard: { alignItems: 'center', gap: 10, paddingVertical: 28 },
     empty: { textAlign: 'center', lineHeight: 20 },
