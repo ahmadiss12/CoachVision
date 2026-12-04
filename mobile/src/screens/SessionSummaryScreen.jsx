@@ -129,7 +129,7 @@ function FatigueOutlook({ prediction, summary, colors }) {
         return (
           <Card style={styles.card}>
             <SectionTitle icon="pulse-outline" title="Next-session outlook" colors={colors} />
-            <EmptyLine icon="analytics-outline" text="No fatigue prediction is available yet." colors={colors} />
+            <EmptyLine icon="analytics-outline" text="No suggestion for your next workout yet." colors={colors} />
           </Card>
         );
     }
@@ -146,7 +146,7 @@ function FatigueOutlook({ prediction, summary, colors }) {
       <Card style={styles.card}>
         <SectionTitle icon="pulse-outline" title="Next-session outlook" colors={colors} />
         <View style={styles.outlookRow}>
-          <OutlookBox icon="battery-charging-outline" label="Readiness /100" value={prediction.readinessScore} color={colors.brandAlt} colors={colors} />
+          <OutlookBox icon="battery-charging-outline" label="Ready /100" value={prediction.readinessScore} color={colors.brandAlt} colors={colors} />
           <OutlookBox icon="warning-outline" label="How you feel" value={fatigueLabel(prediction.fatigueLevel)} color={fatigueColor(prediction.fatigueLevel, colors)} colors={colors} compact />
           <OutlookBox icon="flag-outline" label={`Next ${unitName}`} value={plan.targetReps} color={colors.success} colors={colors} />
         </View>
@@ -179,7 +179,7 @@ function FatigueOutlook({ prediction, summary, colors }) {
                 <Text style={[styles.factorTitle, { color: colors.textPrimary }]}>
                   {factor.label}
                   <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>
-                    {factor.impact > 0 ? ' · helps' : ' · lowers readiness'}
+                    {factor.impact > 0 ? ' · helps' : ' · holds you back'}
                   </Text>
                 </Text>
                 <Text style={[styles.factorText, { color: colors.textSecondary }]}>{factor.detail}</Text>

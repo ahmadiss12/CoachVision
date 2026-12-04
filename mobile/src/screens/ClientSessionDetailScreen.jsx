@@ -156,7 +156,7 @@ export function ClientSessionDetailScreen() {
             {repStats.avgRepDurationMs != null ? (
               <InfoRow label="Avg rep tempo" value={`${(repStats.avgRepDurationMs / 1000).toFixed(1)}s / rep`} colors={colors} />
             ) : null}
-            {repStats.avgFormScore != null ? (
+            {isScored(repStats.avgFormScore) ? (
               <InfoRow label="Avg rep form score" value={`${repStats.avgFormScore}`} colors={colors} />
             ) : null}
             {repStats.depthQualityCounts && Object.keys(repStats.depthQualityCounts).length > 0 ? (

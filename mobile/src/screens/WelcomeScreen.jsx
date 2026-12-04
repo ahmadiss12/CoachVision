@@ -10,7 +10,7 @@ import { getThemeColors } from '@/src/theme/colors';
 const LOADING_MS = 1000;
 const featurePills = [
     { icon: 'scan-outline', label: 'Live form' },
-    { icon: 'pulse-outline', label: 'Readiness' },
+    { icon: 'pulse-outline', label: 'Daily check-in' },
     { icon: 'trophy-outline', label: 'Progress' },
 ];
 
@@ -48,7 +48,7 @@ export function WelcomeScreen() {
           <View style={styles.previewHeader}>
             <View>
               <Text style={[styles.previewLabel, { color: colors.textSecondary }]}>Example</Text>
-              <Text style={[styles.previewTitle, { color: colors.textPrimary }]}>Squat readiness</Text>
+              <Text style={[styles.previewTitle, { color: colors.textPrimary }]}>Squat: you&apos;re fresh, go for it</Text>
             </View>
             <View style={[styles.scoreBubble, { backgroundColor: `${colors.success}22` }]}>
               <Text style={[styles.scoreText, { color: colors.success }]}>82</Text>

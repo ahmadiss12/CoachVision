@@ -40,7 +40,7 @@ function rowLabel(item, wasAdjusted) {
         `${item.adjustedSets}×${item.adjustedReps}`,
         item.externalLoadKg ? `@${item.externalLoadKg}kg` : null,
         item.adjustmentNote || null,
-        `${item.readinessScore} readiness`,
+        `${item.readinessScore} out of 100 ready`,
     ].filter(Boolean).join(', ');
 }
 
@@ -162,7 +162,7 @@ export function TodayPlanCard({ colors, onPlanChange }) {
                   <Text style={[styles.readinessValue, { color: levelColor(item.fatigueLevel) }]}>
                     {item.readinessScore}
                   </Text>
-                  <Text style={[styles.readinessLabel, { color: colors.textSecondary }]}>readiness</Text>
+                  <Text style={[styles.readinessLabel, { color: colors.textSecondary }]}>ready /100</Text>
                 </View>
                 <Ionicons name="play-circle-outline" size={26} color={colors.brandAlt} />
               </Pressable>
