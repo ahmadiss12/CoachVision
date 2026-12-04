@@ -5,10 +5,12 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { IconBadge } from '@/src/components/IconBadge';
-import { MetricTile } from '@/src/components/MetricTile';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { TodayPlanCard } from '@/src/components/TodayPlanCard';
+import { getExerciseMetadata } from '@/src/constants/exercise-metadata';
+import { isScored } from '@/src/services/fatigue-plan';
+import { formatDuration } from '@/src/services/format';
 import { getFirstName, useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
 
@@ -65,14 +67,36 @@ function describeWeightGoal(kgAboveTarget) {
     return kgAboveTarget > 0 ? `${kg} kg above target` : `${kg} kg below target`;
 }
 
+function endedMs(item) {
+    const value = new Date(item?.endedAt ?? item?.startedAt ?? 0).getTime();
+    return Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * Stats from the newest workout in history (not from in-memory state), so they
+ * are the same after signing in again or on another phone.
+ */
+function describeLastWorkout(history) {
+    const newest = history.reduce((best, item) => (best && endedMs(best) >= endedMs(item) ? best : item), null);
+    if (!newest) {
+        return null;
+    }
+    const isHold = (newest.measurementType ?? getExerciseMetadata(newest.exerciseId).measurementType) === 'hold';
+    return {
+        score: isScored(newest.score) ? String(Math.round(Number(newest.score))) : 'Not scored',
+        outputLabel: isHold ? 'Hold last workout' : 'Reps last workout',
+        outputValue: isHold ? formatDuration(newest.reps) : String(Math.round(Number(newest.reps) || 0)),
+    };
+}
+
 export function HomeScreen() {
     const router = useRouter();
-    const { authUser, history, latestSummary, profile, goals, bodyMetrics, themeMode } = useAppState();
+    const { authUser, history, profile, goals, bodyMetrics, themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
     const [hasCoachPlan, setHasCoachPlan] = useState(false);
     const firstName = getFirstName(authUser);
-    const recentScore = latestSummary?.score ?? 0;
-    const recentReps = latestSummary?.reps ?? 0;
+    const lastWorkout = describeLastWorkout(history);
+    const hasWorkouts = Boolean(lastWorkout);
     const now = new Date();
     const weekAgoMs = now.getTime() - 7 * 24 * 60 * 60 * 1000;
     const recentSessions = history.filter((session) => new Date(session.endedAt).getTime() >= weekAgoMs).length;
@@ -83,7 +107,6 @@ export function HomeScreen() {
     const shouldRemindBodyUpdate = !latestBodyEntry
         ? true
         : now.getTime() - new Date(latestBodyEntry.date).getTime() > 7 * 24 * 60 * 60 * 1000;
-    const shouldRemindWorkout = history.length === 0;
     const suggestion = buildSuggestedPlan({
         targetWeightLeft,
         currentBodyFat: profile?.bodyFatPercent ?? null,
@@ -93,9 +116,8 @@ export function HomeScreen() {
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <ScreenHeader
           icon="home-outline"
-          eyebrow={`Hi ${firstName}`}
-          title="Training dashboard"
-          subtitle="A quick view of readiness, progress, and your next move."
+          title={`Hi ${firstName}`}
+          subtitle="Your training at a glance: progress, goals and your next move."
         />
 
         <TodayPlanCard colors={colors} onPlanChange={setHasCoachPlan} />
@@ -117,7 +139,7 @@ export function HomeScreen() {
           </View>
           {hasCoachPlan ? (
             <PrimaryButton icon="time-outline" title="Workout history" variant="secondary" onPress={() => router.push('/(app)/history')}/>
-          ) : (
+          ) : !hasWorkouts ? null : (
             <View style={styles.heroActions}>
               <PrimaryButton icon="play-circle-outline" title="Start workout" onPress={() => router.push('/(app)/workout-setup')} style={styles.heroButton}/>
               <Pressable
@@ -126,22 +148,32 @@ export function HomeScreen() {
                 accessibilityLabel="Workout history"
                 style={({ pressed }) => [styles.iconButton, { backgroundColor: colors.surfaceAlt, borderColor: colors.border, opacity: pressed ? 0.85 : 1 }]}
               >
-                <Ionicons name="time-outline" size={22} color={colors.textPrimary} />
+                <Ionicons name="time-outline" size={22} color={colors.textPrimary} aria-hidden />
               </Pressable>
             </View>
           )}
         </Card>
 
-        <View style={styles.metricGrid}>
-          <View style={styles.metricRow}>
-            <MetricTile icon="calendar-number-outline" label="Total sessions" value={history.length} tone="brand" />
-            <MetricTile icon="pulse-outline" label="Latest score" value={recentScore} tone="success" />
+        {hasWorkouts ? (
+          <View style={styles.statRow}>
+            <StatCell label="Total sessions" value={String(history.length)} colors={colors} />
+            <StatCell label="Latest score" value={lastWorkout.score} colors={colors} />
+            <StatCell label={lastWorkout.outputLabel} value={lastWorkout.outputValue} colors={colors} />
+            <StatCell label="Weekly goal" value={`${recentSessions}/${weeklyTarget}`} colors={colors} />
           </View>
-          <View style={styles.metricRow}>
-            <MetricTile icon="repeat-outline" label="Latest output" value={recentReps} tone="warning" />
-            <MetricTile icon="flag-outline" label="Weekly goal" value={`${recentSessions}/${weeklyTarget}`} tone="info" />
-          </View>
-        </View>
+        ) : (
+          <Card style={styles.sectionCard}>
+            <SectionTitle icon="stats-chart-outline" title="Your stats appear after your first workout" colors={colors} />
+            <Text style={[styles.sectionNote, { color: colors.textSecondary }]}>
+              {hasCoachPlan
+                ? "Start with today's plan from your coach above. Your sessions, score and reps will show here."
+                : 'Finish one workout and your sessions, form score and reps will show here.'}
+            </Text>
+            {hasCoachPlan ? null : (
+              <PrimaryButton icon="play-circle-outline" title="Start your first workout" onPress={() => router.push('/(app)/workout-setup')}/>
+            )}
+          </Card>
+        )}
 
         <Card style={styles.sectionCard}>
           <SectionTitle icon="flag-outline" title="Goals snapshot" colors={colors} />
@@ -172,12 +204,14 @@ export function HomeScreen() {
             color={shouldRemindBodyUpdate ? colors.warning : colors.success}
             colors={colors}
           />
-          <ReminderRow
-            icon={shouldRemindWorkout ? 'barbell-outline' : 'flame-outline'}
-            text={shouldRemindWorkout ? 'Start your first logged workout.' : 'Keep your training rhythm alive.'}
-            color={shouldRemindWorkout ? colors.warning : colors.success}
-            colors={colors}
-          />
+          {hasWorkouts ? (
+            <ReminderRow
+              icon="flame-outline"
+              text="Keep your training rhythm alive."
+              color={colors.success}
+              colors={colors}
+            />
+          ) : null}
           <PrimaryButton icon="analytics-outline" title="Update body data" variant="secondary" onPress={() => router.push('/(app)/body-progress')}/>
         </Card>
 
@@ -190,7 +224,9 @@ export function HomeScreen() {
           {suggestion.plan.map((item) => (
             <TrainingRow key={item.name} item={item} colors={colors} />
           ))}
-          <PrimaryButton icon="arrow-forward-circle-outline" iconPosition="right" title="Start now" onPress={() => router.push('/(app)/workout-setup')}/>
+          {hasWorkouts ? (
+            <PrimaryButton icon="arrow-forward-circle-outline" iconPosition="right" title="Start now" onPress={() => router.push('/(app)/workout-setup')}/>
+          ) : null}
         </Card>
         )}
       </ScrollView>
@@ -200,8 +236,21 @@ export function HomeScreen() {
 function SectionTitle({ icon, title, colors }) {
     return (
       <View style={styles.sectionTitleRow}>
-        <Ionicons name={icon} size={18} color={colors.brandAlt} />
-        <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>{title}</Text>
+        <Ionicons name={icon} size={18} color={colors.brandAlt} aria-hidden />
+        <Text accessibilityRole="header" aria-level={2} style={[styles.cardTitle, { color: colors.textPrimary }]}>{title}</Text>
+      </View>
+    );
+}
+
+function StatCell({ label, value, colors }) {
+    return (
+      <View
+        accessible
+        accessibilityLabel={`${label}: ${value}`}
+        style={[styles.statCell, { backgroundColor: colors.surface, borderColor: colors.border }]}
+      >
+        <Text style={[styles.statValue, { color: colors.textPrimary }]}>{value}</Text>
+        <Text style={[styles.statLabel, { color: colors.textSecondary }]}>{label}</Text>
       </View>
     );
 }
@@ -274,11 +323,23 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
     },
-    metricGrid: { gap: 10 },
-    metricRow: { flexDirection: 'row', gap: 10 },
+    statRow: { flexDirection: 'row', gap: 8 },
+    statCell: {
+        flex: 1,
+        minWidth: 0,
+        minHeight: 84,
+        borderWidth: 1,
+        borderRadius: 8,
+        paddingVertical: 10,
+        paddingHorizontal: 8,
+        justifyContent: 'space-between',
+        gap: 6,
+    },
+    statValue: { fontSize: 18, lineHeight: 22, fontWeight: '900' },
+    statLabel: { fontSize: 11, lineHeight: 14, fontWeight: '700' },
     sectionCard: { gap: 12 },
     sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    cardTitle: { fontWeight: '900', fontSize: 17 },
+    cardTitle: { flex: 1, fontWeight: '900', fontSize: 17 },
     sectionNote: { lineHeight: 20, fontWeight: '700' },
     infoLine: {
         minHeight: 46,
