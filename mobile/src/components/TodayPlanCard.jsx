@@ -32,6 +32,18 @@ function planTitle(plan) {
     return totalWeeks > 1 ? `${weekdayName} · Week ${week} of ${totalWeeks}` : weekdayName;
 }
 
+/** Spoken name of an exercise row: "Start" followed by the row's visible text, in order. */
+function rowLabel(item, wasAdjusted) {
+    return [
+        `Start ${item.exerciseName}`,
+        wasAdjusted ? `${item.prescribedSets}×${item.prescribedReps}` : null,
+        `${item.adjustedSets}×${item.adjustedReps}`,
+        item.externalLoadKg ? `@${item.externalLoadKg}kg` : null,
+        item.adjustmentNote || null,
+        `${item.readinessScore} readiness`,
+    ].filter(Boolean).join(', ');
+}
+
 function restMessage(plan) {
     if (!plan.dayIndex && plan.startDate) {
         return `Your plan starts on ${formatDate(plan.startDate)}.`;
@@ -124,7 +136,7 @@ export function TodayPlanCard({ colors, onPlanChange }) {
                 key={item.exerciseId}
                 onPress={() => startExercise(item)}
                 accessibilityRole="button"
-                accessibilityLabel={`Start ${item.exerciseName}, ${item.adjustedSets} sets of ${item.adjustedReps}. Readiness ${item.readinessScore}.`}
+                accessibilityLabel={rowLabel(item, wasAdjusted)}
                 style={[styles.exerciseRow, { borderTopColor: colors.border }]}
               >
                 <View style={styles.exerciseCopy}>

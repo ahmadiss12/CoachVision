@@ -353,6 +353,7 @@ export function ProgramBuilderScreen() {
                       onPress={() => setWeeks(option)}
                       accessibilityRole="radio"
                       accessibilityState={{ checked }}
+                      aria-checked={checked}
                       accessibilityLabel={`${option} week${option > 1 ? 's' : ''}`}
                       style={[
                           styles.segment,
@@ -388,6 +389,7 @@ export function ProgramBuilderScreen() {
                         onPress={() => toggleDay(dayIndex)}
                         accessibilityRole="checkbox"
                         accessibilityState={{ checked }}
+                        aria-checked={checked}
                         accessibilityLabel={`Week ${week} ${WEEKDAY_NAMES[weekday]}`}
                         style={[
                             styles.weekday,

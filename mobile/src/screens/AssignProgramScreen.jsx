@@ -121,17 +121,19 @@ export function AssignProgramScreen() {
                 onPress={() => assign(item)}
                 disabled={assigningId !== null}
                 accessibilityRole="button"
-                accessibilityLabel={`Assign to ${item.displayName}`}
+                accessibilityLabel={`Assign to ${item.displayName}, ${item.email}`}
                 accessibilityState={{ disabled: assigningId !== null, busy: assigningId === item.clientId }}
               >
                 <Card style={styles.item}>
                   <View style={[styles.itemIcon, { backgroundColor: `${colors.brandAlt}22` }]}>
                     <Ionicons name="person-outline" size={20} color={colors.brandAlt} />
                   </View>
-                  <View style={styles.itemCopy}>
+                  {/* One text block so the name and email read as separate words. */}
+                  <Text style={styles.itemCopy}>
                     <Text style={[styles.itemTitle, { color: colors.textPrimary }]}>{item.displayName}</Text>
+                    {'\n'}
                     <Text style={[styles.itemSub, { color: colors.textSecondary }]}>{item.email}</Text>
-                  </View>
+                  </Text>
                   {assigningId === item.clientId ? (
                     <Text style={[styles.assigning, { color: colors.brandAlt }]}>Assigning…</Text>
                   ) : (
@@ -160,7 +162,7 @@ const styles = StyleSheet.create({
     },
     itemCopy: { flex: 1, minWidth: 0 },
     itemTitle: { fontWeight: '900', fontSize: 15, textTransform: 'capitalize' },
-    itemSub: { fontSize: 12, marginTop: 2 },
+    itemSub: { fontSize: 12, lineHeight: 20 },
     assigning: { fontSize: 12, fontWeight: '900' },
     error: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
     doneCard: { gap: 12 },
