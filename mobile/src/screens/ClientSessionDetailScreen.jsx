@@ -52,7 +52,7 @@ export function ClientSessionDetailScreen() {
     };
 
     if (error) {
-        return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+        return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
           <View style={styles.container}>
             <ScreenHeader showBack icon="barbell-outline" title="Session detail" subtitle={clientName || ''} />
             <Card style={styles.emptyCard}>
@@ -65,7 +65,7 @@ export function ClientSessionDetailScreen() {
     }
 
     if (!detail) {
-        return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+        return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
           <View style={[styles.container, styles.loading]}>
             <ActivityIndicator color={colors.brandAlt} size="large" />
           </View>
@@ -79,7 +79,7 @@ export function ClientSessionDetailScreen() {
     const targetTotal = (detail.targetSets || 1) * (detail.targetReps || 1);
     const compliance = targetTotal > 0 ? Math.round(((detail.totalReps || 0) / targetTotal) * 100) : null;
 
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <ScreenHeader
           showBack

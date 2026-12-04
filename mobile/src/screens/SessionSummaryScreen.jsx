@@ -299,7 +299,7 @@ export function SessionSummaryScreen() {
     const exerciseLabel = summaryMeta.label || latestSummary?.exerciseName;
 
     return (
-      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+      <SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
         <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
           <ScreenHeader
             showBack

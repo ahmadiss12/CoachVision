@@ -89,7 +89,7 @@ export function TrainerClientsScreen() {
         ? 'No active clients'
         : `${clients.length} active ${clients.length === 1 ? 'client' : 'clients'}${quietCount > 0 ? ` · ${quietCount} without a workout this week` : ''}`;
 
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.container}>
         <ScreenHeader
           icon="people-outline"
@@ -129,7 +129,6 @@ export function TrainerClientsScreen() {
                   <Card style={styles.item}>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`${item.displayName}. ${quiet ? 'No workout this week. ' : ''}${activity}`}
                       accessibilityHint="Opens their workouts"
                       onPress={() =>
                         router.push({
@@ -139,7 +138,12 @@ export function TrainerClientsScreen() {
                       }
                       style={({ pressed }) => [styles.itemMain, { opacity: pressed ? 0.8 : 1 }]}
                     >
-                      <View style={[styles.itemIcon, { backgroundColor: quiet ? `${colors.warning}22` : `${colors.brandAlt}22` }]}>
+                      <View
+                        style={[styles.itemIcon, { backgroundColor: quiet ? `${colors.warning}22` : `${colors.brandAlt}22` }]}
+                        accessible={quiet}
+                        accessibilityRole={quiet ? 'image' : undefined}
+                        accessibilityLabel={quiet ? 'No workout this week' : undefined}
+                      >
                         <Ionicons
                           name={quiet ? 'alert-circle-outline' : 'person-outline'}
                           size={22}

@@ -155,7 +155,7 @@ export function AdminUsersScreen() {
         );
     };
 
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.container}>
         <ScreenHeader
           icon="shield-checkmark-outline"
@@ -219,7 +219,6 @@ export function AdminUsersScreen() {
                       accessibilityRole="button"
                       accessibilityState={{ expanded: isOpen }}
                       aria-expanded={isOpen}
-                      accessibilityLabel={`Manage ${item.displayName}${isMe ? ' (you)' : ''}, ${item.role}`}
                       onPress={() => setOpenId(isOpen ? null : item.id)}
                       style={({ pressed }) => [styles.itemRow, { opacity: pressed ? 0.8 : 1 }]}
                     >

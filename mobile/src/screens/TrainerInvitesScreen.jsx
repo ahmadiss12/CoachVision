@@ -103,7 +103,7 @@ export function TrainerInvitesScreen() {
         ]);
     };
 
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.container}>
         <ScreenHeader
           icon="mail-open-outline"
@@ -189,11 +189,11 @@ function CardAction({ icon, title, color, colors, onPress }) {
         onPress={onPress}
         style={({ pressed }) => [
             styles.actionButton,
-            { borderColor: colors.border, backgroundColor: colors.surfaceAlt, opacity: pressed ? 0.8 : 1 },
+            { borderColor: color, backgroundColor: colors.surface, opacity: pressed ? 0.8 : 1 },
         ]}
       >
         <Ionicons name={icon} size={18} color={color} />
-        <Text style={[styles.actionText, { color }]}>{title}</Text>
+        <Text style={[styles.actionText, { color: colors.textPrimary }]}>{title}</Text>
       </Pressable>
     );
 }

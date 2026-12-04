@@ -1000,7 +1000,7 @@ export function WorkoutLiveScreen() {
     };
 
     return (
-      <View style={styles.root}>
+      <View style={styles.root} role="main">
         <WebView
           ref={webViewRef}
           style={styles.webView}

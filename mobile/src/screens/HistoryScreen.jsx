@@ -84,7 +84,7 @@ export function HistoryScreen() {
             setIsExporting(false);
         }
     }, [isExporting]);
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.container}>
         <ScreenHeader
           showBack

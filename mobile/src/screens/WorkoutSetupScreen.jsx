@@ -363,7 +363,7 @@ export function WorkoutSetupScreen() {
     }, [selectedExercise, planTarget]);
     const exerciseLabel = resolvedExercises.find((e) => e.id === selectedExercise)?.label ?? '';
     const selectedSupportsLoad = supportsExternalLoad(selectedExercise);
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
       {!selectedExercise ? (<ScrollView contentContainerStyle={[styles.exerciseRoot, { paddingHorizontal: H_PADDING, paddingBottom: H_PADDING }]} showsVerticalScrollIndicator={false}>
           <ScreenHeader
             showBack

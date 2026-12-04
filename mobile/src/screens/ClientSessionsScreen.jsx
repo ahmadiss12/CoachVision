@@ -164,12 +164,11 @@ export function ClientSessionsScreen() {
           accessibilityLabel={`End coaching ${name}`}
           disabled={isEnding}
           onPress={confirmEndCoaching}
-          textStyle={{ color: colors.danger }}
         />
       </View>
     ) : null;
 
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.container}>
           <FlatList
             data={sessions}

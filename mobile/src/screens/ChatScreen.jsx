@@ -129,7 +129,7 @@ export function ChatScreen() {
     const onBrandAlt = colors.onBrandAlt ?? '#04222B';
     const canSend = Boolean(draft.trim()) && !isSending;
 
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top', 'left', 'right']}>
+    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

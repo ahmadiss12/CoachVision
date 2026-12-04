@@ -30,7 +30,7 @@ export function WorkoutTabScreen() {
     const router = useRouter();
     const { themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.container}>
         <ScreenHeader
           icon="barbell-outline"

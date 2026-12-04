@@ -92,7 +92,7 @@ export function BodyProgressScreen() {
       </View>
     );
     // One list for the whole page: the form and summary are its header.
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
       <FlatList
         data={bodyMetrics}
         keyExtractor={(item) => item.id}
