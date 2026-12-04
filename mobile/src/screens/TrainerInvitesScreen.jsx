@@ -1,13 +1,23 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, FlatList, Pressable, RefreshControl, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, FlatList, Platform, Pressable, RefreshControl, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
-import { createInvite, listInvites, revokeInvite } from '@/src/services/api/trainer';
+import { createInvite, inviteShareMessage, listInvites, revokeInvite } from '@/src/services/api/trainer';
+import { formatDate } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
+
+const MONO = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'ui-monospace, Menlo, Consolas, monospace' });
+
+const STATUS_LABELS = {
+    pending: 'Waiting to be used',
+    accepted: 'Used',
+    revoked: 'Cancelled',
+    expired: 'Expired',
+};
 
 const STATUS_ICONS = {
     pending: 'hourglass-outline',
@@ -55,7 +65,7 @@ export function TrainerInvitesScreen() {
     const shareCode = async (token) => {
         try {
             await Share.share({
-                message: `Join me on CoachVision! Open the app, go to Profile → My Coach, and enter this invite code: ${token}`,
+                message: inviteShareMessage(token),
             });
         } catch {
             // user cancelled share sheet
@@ -125,28 +135,44 @@ export function TrainerInvitesScreen() {
             showsVerticalScrollIndicator={false}
             renderItem={({ item }) => (
               <Card style={styles.item}>
-                <View style={[styles.itemIcon, { backgroundColor: `${statusColors[item.status]}22` }]}>
-                  <Ionicons name={STATUS_ICONS[item.status] ?? 'mail-outline'} size={20} color={statusColors[item.status]} />
-                </View>
-                <View style={styles.itemCopy}>
-                  <Text style={[styles.code, { color: colors.textPrimary }]} numberOfLines={1}>{item.token}</Text>
-                  <Text style={[styles.itemSub, { color: statusColors[item.status] }]}>
-                    {item.status.toUpperCase()}
-                    {item.status === 'pending' ? ` · expires ${new Date(item.expiresAt).toLocaleDateString()}` : ''}
-                  </Text>
-                  {item.email ? (
-                    <Text style={[styles.itemSub, { color: colors.textSecondary }]}>for {item.email}</Text>
-                  ) : null}
+                <View style={styles.itemTop}>
+                  <View style={[styles.itemIcon, { backgroundColor: `${statusColors[item.status]}22` }]}>
+                    <Ionicons name={STATUS_ICONS[item.status] ?? 'mail-outline'} size={20} color={statusColors[item.status]} />
+                  </View>
+                  <View style={styles.itemCopy}>
+                    <Text
+                      style={[styles.code, { color: colors.textPrimary }]}
+                      selectable
+                      accessibilityLabel={`Invite code ${item.token.split('').join(' ')}`}
+                    >
+                      {item.token}
+                    </Text>
+                    <Text style={[styles.itemSub, { color: statusColors[item.status] }]}>
+                      {STATUS_LABELS[item.status] ?? item.status}
+                      {item.status === 'pending' ? ` · Expires ${formatDate(item.expiresAt)}` : ''}
+                    </Text>
+                    {item.email ? (
+                      <Text style={[styles.itemSub, { color: colors.textSecondary }]}>For {item.email}</Text>
+                    ) : null}
+                  </View>
                 </View>
                 {item.status === 'pending' ? (
-                  <>
-                    <Pressable hitSlop={10} onPress={() => shareCode(item.token)}>
-                      <Ionicons name="share-social-outline" size={21} color={colors.brandAlt} />
-                    </Pressable>
-                    <Pressable hitSlop={10} onPress={() => handleRevoke(item)}>
-                      <Ionicons name="trash-outline" size={20} color={colors.danger} />
-                    </Pressable>
-                  </>
+                  <View style={styles.actions}>
+                    <CardAction
+                      icon="share-social-outline"
+                      title="Share"
+                      color={colors.brandAlt}
+                      colors={colors}
+                      onPress={() => shareCode(item.token)}
+                    />
+                    <CardAction
+                      icon="close-circle-outline"
+                      title="Revoke"
+                      color={colors.danger}
+                      colors={colors}
+                      onPress={() => handleRevoke(item)}
+                    />
+                  </View>
                 ) : null}
               </Card>
             )}
@@ -156,11 +182,41 @@ export function TrainerInvitesScreen() {
     </SafeAreaView>);
 }
 
+function CardAction({ icon, title, color, colors, onPress }) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        onPress={onPress}
+        style={({ pressed }) => [
+            styles.actionButton,
+            { borderColor: colors.border, backgroundColor: colors.surfaceAlt, opacity: pressed ? 0.8 : 1 },
+        ]}
+      >
+        <Ionicons name={icon} size={18} color={color} />
+        <Text style={[styles.actionText, { color }]}>{title}</Text>
+      </Pressable>
+    );
+}
+
 const styles = StyleSheet.create({
     safe: { flex: 1 },
     container: { flex: 1, padding: 20, gap: 14 },
     list: { gap: 10, paddingBottom: 24 },
-    item: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    item: { gap: 12 },
+    itemTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    actions: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
+    actionButton: {
+        minHeight: 44,
+        minWidth: 112,
+        paddingHorizontal: 16,
+        borderRadius: 8,
+        borderWidth: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+    },
+    actionText: { fontSize: 15, fontWeight: '800' },
     itemIcon: {
         width: 44,
         height: 44,
@@ -169,8 +225,8 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     itemCopy: { flex: 1, minWidth: 0 },
-    code: { fontWeight: '900', fontSize: 15 },
-    itemSub: { fontSize: 11, fontWeight: '800', marginTop: 2 },
+    code: { fontFamily: MONO, fontWeight: '700', fontSize: 20, letterSpacing: 1.5 },
+    itemSub: { fontSize: 13, fontWeight: '700', marginTop: 2 },
     emptyCard: { alignItems: 'center', gap: 10, paddingVertical: 28 },
     emptyIcon: {
         width: 58,
