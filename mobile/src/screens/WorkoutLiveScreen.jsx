@@ -528,29 +528,42 @@ function feedbackTone(message) {
     return '#fbbf24';
 }
 
-function getLiveStatusText(liveStatus, webStatus) {
-    if (liveStatus === 'live') {
-        return 'Live AI';
+const CHIP_TONES = {
+    wait: { color: '#fbbf24', icon: 'hourglass-outline' },
+    ready: { color: '#38bdf8', icon: 'scan-outline' },
+    good: { color: '#22c55e', icon: 'checkmark-circle-outline' },
+    warning: { color: '#fbbf24', icon: 'alert-circle-outline' },
+    danger: { color: '#ef4444', icon: 'warning-outline' },
+};
+
+/** The one status chip: what is happening now, in plain words. */
+function getStatusChip({ liveStatus, webStatus, formTone, isRunning, cameraReady }) {
+    if (webStatus === 'error' && !cameraReady) {
+        return { text: 'Camera problem', ...CHIP_TONES.danger };
     }
-    if (liveStatus === 'paused') {
-        return 'Paused';
+    if (liveStatus === 'error') {
+        return { text: 'Connection problem', ...CHIP_TONES.danger };
+    }
+    const training = isRunning && (liveStatus === 'live' || liveStatus === 'demo');
+    if (training) {
+        if (formTone === 'danger') {
+            return { text: 'Fix form', ...CHIP_TONES.danger };
+        }
+        if (formTone === 'warning') {
+            return { text: 'Check your form', ...CHIP_TONES.warning };
+        }
+        return { text: 'Good form', ...CHIP_TONES.good };
     }
     if (liveStatus === 'connecting') {
-        return 'Connecting';
+        return { text: 'Connecting…', ...CHIP_TONES.wait };
     }
-    if (liveStatus === 'demo') {
-        return 'Demo';
+    if (liveStatus === 'paused') {
+        return { text: 'Paused', ...CHIP_TONES.wait };
     }
-    if (webStatus === 'ready') {
-        return 'Ready';
+    if (!cameraReady) {
+        return { text: 'Starting camera…', ...CHIP_TONES.wait };
     }
-    if (webStatus === 'camera') {
-        return 'Camera on';
-    }
-    if (webStatus === 'error') {
-        return 'Camera issue';
-    }
-    return 'Loading AI';
+    return { text: 'Ready, press Play', ...CHIP_TONES.ready };
 }
 
 function MiniMetric({ icon, label, value }) {
@@ -565,36 +578,31 @@ function MiniMetric({ icon, label, value }) {
     );
 }
 
-function LiveTopHud({ exerciseName, difficulty, liveStatus, webStatus, toneMeta }) {
-    const statusText = getLiveStatusText(liveStatus, webStatus);
-    const isLive = liveStatus === 'live';
-    const statusColor = webStatus === 'error' || liveStatus === 'error'
-        ? '#ef4444'
-        : isLive
-            ? '#22c55e'
-            : '#fbbf24';
+function LiveTopHud({ exerciseName, difficulty, chip }) {
     return (
       <View style={styles.topHud} pointerEvents="none">
-        <View style={styles.sessionPill}>
-          <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-          <View>
-            <Text style={styles.sessionStatus}>{statusText}</Text>
+        <View
+          style={[styles.sessionPill, { borderColor: chip.color }]}
+          accessible
+          accessibilityLabel={`${chip.text}. ${exerciseName || 'workout'}, ${difficulty || 'beginner'}`}
+          accessibilityLiveRegion="polite"
+          aria-live="polite"
+          role="status"
+        >
+          <Ionicons name={chip.icon} size={18} color={chip.color} />
+          <View style={styles.sessionCopy}>
+            <Text style={styles.sessionStatus}>{chip.text}</Text>
             <Text style={styles.sessionName} numberOfLines={1}>
-              {(exerciseName || 'workout').toUpperCase()} - {difficulty || 'beginner'}
+              {(exerciseName || 'workout').replace(/_/g, ' ')} · {difficulty || 'beginner'}
             </Text>
           </View>
-        </View>
-
-        <View style={[styles.formPill, { borderColor: toneMeta.border, backgroundColor: toneMeta.soft }]}>
-          <Ionicons name={toneMeta.icon} size={18} color={toneMeta.color} />
-          <Text style={[styles.formPillText, { color: toneMeta.color }]}>{toneMeta.label}</Text>
         </View>
       </View>
     );
 }
 
-function CameraStatusOverlay({ webStatus }) {
-    if (webStatus === 'camera' || webStatus === 'ready') {
+function CameraStatusOverlay({ webStatus, cameraReady }) {
+    if (cameraReady || webStatus === 'camera' || webStatus === 'ready') {
         return null;
     }
     const isError = webStatus === 'error';
@@ -680,6 +688,9 @@ export function WorkoutLiveScreen() {
     const toneMeta = FORM_TONE_META[formTone] ?? FORM_TONE_META.idle;
     const progressColor = toneMeta.color;
     const shouldForceMock = process.env.EXPO_PUBLIC_USE_MOCK_STREAM === 'true';
+    // The mock-stream build has no real camera feed, so count the camera as ready.
+    const cameraReady = shouldForceMock || webStatus === 'camera' || webStatus === 'ready';
+    const chip = getStatusChip({ liveStatus, webStatus, formTone, isRunning, cameraReady });
 
     useEffect(() => {
         isRunningRef.current = isRunning;
@@ -945,7 +956,7 @@ export function WorkoutLiveScreen() {
         stopStreaming();
         Speech.stop();
         setIsRunning(false);
-        setLiveStatus((prev) => (prev === 'live' ? 'paused' : prev));
+        setLiveStatus((prev) => (prev === 'live' || prev === 'demo' ? 'paused' : prev));
     };
 
     const leaveWorkout = () => {
@@ -1024,9 +1035,8 @@ export function WorkoutLiveScreen() {
 
             <View style={styles.liveTopRow}>
               <Pressable
-                accessibilityLabel="Go back"
+                accessibilityLabel="Leave workout"
                 accessibilityRole="button"
-                hitSlop={10}
                 onPress={leaveWorkout}
                 style={({ pressed }) => [styles.liveBackButton, pressed && styles.liveBackButtonPressed]}
               >
@@ -1036,21 +1046,23 @@ export function WorkoutLiveScreen() {
                 <LiveTopHud
                   exerciseName={exerciseName}
                   difficulty={difficulty}
-                  liveStatus={liveStatus}
-                  webStatus={webStatus}
-                  toneMeta={toneMeta}
+                  chip={chip}
                 />
               </View>
             </View>
           </View>
 
-          <CameraStatusOverlay webStatus={webStatus} />
+          <CameraStatusOverlay webStatus={webStatus} cameraReady={cameraReady} />
 
           <View pointerEvents="box-none" style={styles.bottomOverlay}>
             <View style={[styles.bottomPanel, { borderColor: toneMeta.border }]}>
               {metrics.feedback ? (
-                <View style={[styles.feedbackCard, { backgroundColor: toneMeta.soft, borderColor: toneMeta.border }]}>
-                  <Ionicons name={toneMeta.icon} size={18} color={toneMeta.color} />
+                <View
+                  style={[styles.feedbackCard, { backgroundColor: toneMeta.soft, borderColor: toneMeta.border }]}
+                  accessibilityLiveRegion="polite"
+                  aria-live="polite"
+                >
+                  <Ionicons name={toneMeta.icon} size={18} color={toneMeta.color} aria-hidden />
                   <Text style={[styles.feedbackText, { color: feedbackTone(metrics.feedback) }]} numberOfLines={2}>
                     {metrics.feedback}
                   </Text>
@@ -1058,7 +1070,13 @@ export function WorkoutLiveScreen() {
               ) : null}
 
               <View style={styles.mainMetricRow}>
-                <View style={styles.repBlock}>
+                <View
+                  style={styles.repBlock}
+                  accessible
+                  accessibilityLabel={`${primaryValue} ${metricLabel.toLowerCase()}${targetValue > 0 ? ` of ${targetValue}` : ''}`}
+                  accessibilityLiveRegion="polite"
+                  aria-live="polite"
+                >
                   <Text style={styles.repLabel}>{metricLabel}</Text>
                   <Text style={styles.repValue}>{primaryValue}</Text>
                   <Text style={styles.repTarget} numberOfLines={1}>
@@ -1091,7 +1109,7 @@ export function WorkoutLiveScreen() {
               {latestError ? <Text style={styles.errorText} numberOfLines={2}>{latestError}</Text> : null}
 
               <View style={styles.controls}>
-                <Pressable style={styles.controlButton} onPress={start}>
+                <Pressable style={styles.controlButton} onPress={start} accessibilityRole="button">
                   <Ionicons name={isRunning ? 'refresh' : 'play'} size={16} color={colors.textPrimary} />
                   <Text style={styles.controlText}>{isRunning ? 'Restart' : 'Play'}</Text>
                 </Pressable>
@@ -1099,11 +1117,13 @@ export function WorkoutLiveScreen() {
                   style={[styles.controlButton, !isRunning && styles.controlButtonDisabled]}
                   onPress={pause}
                   disabled={!isRunning}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !isRunning }}
                 >
                   <Ionicons name="pause" size={16} color={colors.textPrimary} />
                   <Text style={styles.controlText}>Pause</Text>
                 </Pressable>
-                <Pressable style={[styles.controlButton, styles.controlButtonDanger]} onPress={endSession}>
+                <Pressable style={[styles.controlButton, styles.controlButtonDanger]} onPress={endSession} accessibilityRole="button" accessibilityLabel="End workout">
                   <Ionicons name="stop" size={16} color="#fff" />
                   <Text style={[styles.controlText, styles.controlTextDanger]}>End</Text>
                 </Pressable>
@@ -1174,36 +1194,18 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: 'rgba(255,255,255,0.18)',
     },
-    statusDot: {
-        width: 10,
-        height: 10,
-        borderRadius: 999,
-    },
+    sessionCopy: { flex: 1, minWidth: 0 },
     sessionStatus: {
         color: '#fff',
-        fontSize: 13,
+        fontSize: 15,
         fontWeight: '800',
     },
     sessionName: {
-        color: 'rgba(255,255,255,0.72)',
-        fontSize: 10,
+        color: 'rgba(255,255,255,0.82)',
+        fontSize: 12,
+        textTransform: 'capitalize',
         fontWeight: '700',
         marginTop: 1,
-    },
-    formPill: {
-        width: 94,
-        minHeight: 44,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: 8,
-        borderWidth: 1,
-        gap: 2,
-    },
-    formPillText: {
-        fontSize: 10,
-        lineHeight: 12,
-        fontWeight: '900',
-        textAlign: 'center',
     },
     bottomPanel: {
         backgroundColor: 'rgba(3, 7, 18, 0.58)',
