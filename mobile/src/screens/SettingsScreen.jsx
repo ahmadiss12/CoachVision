@@ -131,7 +131,6 @@ export function SettingsScreen() {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Profile, ${displayName}, ${authUser?.email ?? 'not signed in'}`}
           accessibilityHint="Opens your profile"
           style={({ pressed }) => [styles.profileHeader, { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.86 : 1 }]}
           onPress={() => router.push('/(app)/(tabs)/profile')}
@@ -220,6 +219,7 @@ export function SettingsScreen() {
 
       <Modal
         visible={isNameOpen}
+        aria-label="Change your name"
         transparent
         animationType="fade"
         onRequestClose={closeNameSheet}
@@ -230,9 +230,6 @@ export function SettingsScreen() {
         >
           <View
             accessibilityViewIsModal
-            role="dialog"
-            aria-modal
-            aria-label="Change your name"
             style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
           >
             <Text accessibilityRole="header" style={[styles.modalTitle, { color: colors.textPrimary }]}>
@@ -283,6 +280,7 @@ export function SettingsScreen() {
 
       <Modal
         visible={isDeleteOpen}
+        aria-label="Delete account?"
         transparent
         animationType="fade"
         onRequestClose={closeDeleteSheet}
@@ -293,9 +291,6 @@ export function SettingsScreen() {
         >
           <View
             accessibilityViewIsModal
-            role="dialog"
-            aria-modal
-            aria-label="Delete account?"
             style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
           >
             <View style={styles.dangerHeader}>
@@ -356,7 +351,6 @@ export function SettingsScreen() {
 function SettingRow({ icon, label, value, onPress, colors, isLast = false }) {
     return (<Pressable
       accessibilityRole="button"
-      accessibilityLabel={value ? `${label}, ${value}` : label}
       onPress={onPress}
       style={({ pressed }) => [styles.row, { borderBottomColor: isLast ? 'transparent' : colors.border }, pressed && styles.rowPressed]}
     >
