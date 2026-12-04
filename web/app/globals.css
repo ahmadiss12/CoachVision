@@ -373,7 +373,8 @@ tr.clickable:hover td {
   border-color: var(--brand);
 }
 
-label.field {
+label.field,
+span.field {
   display: block;
   font-size: 12px;
   font-weight: 800;
@@ -530,6 +531,81 @@ label.field {
 .mono {
   font-family: Consolas, monospace;
   font-size: 13px;
+}
+
+/* ---------- Programs ---------- */
+.status-line {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.status-line:not(:empty) {
+  margin-bottom: 14px;
+}
+
+.day-list {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.day-list b {
+  color: var(--text);
+}
+
+.week-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.week-name {
+  min-width: 56px;
+  font-weight: 800;
+}
+
+.day-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.day-toggle {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 4px;
+  border-radius: 9px;
+  border: 1px solid var(--field-border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.day-toggle[aria-pressed='true'] {
+  background: var(--primary);
+  border-color: var(--brand);
+  color: var(--on-primary);
+}
+
+.day-box {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px 14px;
+  min-width: 0;
+}
+
+.day-box legend {
+  font-weight: 800;
+  padding: 0 6px;
 }
 
 /* ---------- Login ---------- */

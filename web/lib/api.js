@@ -55,6 +55,8 @@ async function rawRequest(path, { method = 'GET', body, accessToken } = {}) {
   if (!response.ok) {
     const message =
       (payload && typeof payload.detail === 'string' && payload.detail) ||
+      // Validation errors arrive as a list; the first one says what to fix.
+      (payload && Array.isArray(payload.detail) && payload.detail[0]?.msg) ||
       (response.status >= 500
         ? 'CoachVision is having trouble right now. Try again in a minute.'
         : `Request failed (${response.status})`);
