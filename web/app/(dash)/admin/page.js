@@ -112,6 +112,8 @@ export default function AdminPage() {
         <div style={{ padding: 14, borderBottom: '1px solid var(--border)' }}>
           <input
             className="input"
+            type="search"
+            aria-label="Search users"
             placeholder="Search by name, email, or role…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -120,11 +122,13 @@ export default function AdminPage() {
         <table>
           <thead>
             <tr>
-              <th>User</th>
-              <th>Email</th>
-              <th>Joined</th>
-              <th>Role</th>
-              <th />
+              <th scope="col">User</th>
+              <th scope="col">Email</th>
+              <th scope="col">Joined</th>
+              <th scope="col">Role</th>
+              <th scope="col">
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -141,6 +145,7 @@ export default function AdminPage() {
                     <span className={`badge ${ROLE_TONES[u.role]}`}>{u.role}</span>
                   ) : (
                     <select
+                      aria-label={`Role for ${u.displayName}`}
                       className="select"
                       style={{ width: 120, padding: '5px 8px', fontSize: 13 }}
                       value={u.role}

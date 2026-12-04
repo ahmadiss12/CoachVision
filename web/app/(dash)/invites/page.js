@@ -79,7 +79,9 @@ export default function InvitesPage() {
                 <th>Status</th>
                 <th>Expires</th>
                 <th>For</th>
-                <th />
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>

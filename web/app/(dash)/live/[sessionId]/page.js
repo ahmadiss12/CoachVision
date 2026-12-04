@@ -1,6 +1,7 @@
 'use client';
 
-import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import { useParams, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { buildWsUrl } from '@/lib/api';
 import { ErrorBox } from '@/components/ErrorBox';
@@ -18,7 +19,6 @@ function formatClock(totalSeconds) {
 export default function LiveSessionPage() {
   const { sessionId } = useParams();
   const searchParams = useSearchParams();
-  const router = useRouter();
   const clientName = searchParams.get('client') || 'Client';
   const exerciseHint = searchParams.get('exercise') || '';
 
@@ -114,19 +114,23 @@ export default function LiveSessionPage() {
       </div>
 
       {status === 'error' ? (
-        <ErrorBox>{errorText}</ErrorBox>
+        <>
+          <ErrorBox>{errorText}</ErrorBox>
+          <p style={{ marginBottom: 14 }}>
+            <Link href="/clients" style={{ color: 'var(--brand)', fontWeight: 800, textDecoration: 'underline' }}>
+              Back to clients
+            </Link>
+          </p>
+        </>
       ) : null}
 
       {status === 'ended' ? (
         <div className="card" style={{ marginBottom: 14 }}>
           <p>
             The workout has ended.{' '}
-            <a
-              style={{ color: 'var(--brand)', fontWeight: 800, cursor: 'pointer' }}
-              onClick={() => router.push('/clients')}
-            >
-              Back to clients →
-            </a>{' '}
+            <Link href="/clients" style={{ color: 'var(--brand)', fontWeight: 800, textDecoration: 'underline' }}>
+              Back to clients
+            </Link>{' '}
             <span className="muted">The full session breakdown will appear on the client page.</span>
           </p>
         </div>
