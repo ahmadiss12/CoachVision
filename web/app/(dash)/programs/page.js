@@ -425,7 +425,9 @@ function ProgramBuilder({ program = null, onSaved, onCancel }) {
                     key={dayIndex}
                     className="day-toggle"
                     aria-pressed={on}
-                    aria-label={dayLabel(dayIndex, weeks)}
+                    // The name keeps the visible "Mon" (label in name); the week comes from the group too.
+                    aria-label={weeks > 1 ? `Week ${week} · ${short}` : short}
+                    title={dayLabel(dayIndex, weeks)}
                     onClick={() => toggleDay(dayIndex)}
                   >
                     {short}
