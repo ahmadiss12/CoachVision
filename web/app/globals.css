@@ -198,86 +198,6 @@ button {
   cursor: pointer;
 }
 
-@media (max-width: 768px) {
-  .shell {
-    flex-direction: column;
-  }
-
-  .sidebar {
-    width: 100%;
-    height: auto;
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    padding: 10px 16px;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .sidebar .logo {
-    padding: 0;
-  }
-
-  .menu-button {
-    display: inline-flex;
-    align-items: center;
-  }
-
-  .sidebar-nav {
-    display: none;
-    padding-top: 10px;
-  }
-
-  .sidebar.open .sidebar-nav {
-    display: flex;
-  }
-
-  .nav-link {
-    min-height: 44px;
-  }
-
-  .main {
-    padding: 20px 16px 48px;
-  }
-
-  .row.between {
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-
-  .grid.cols-2 {
-    grid-template-columns: 1fr;
-  }
-
-  /* Wide tables scroll inside their card instead of widening the page. */
-  .card:has(> table) {
-    overflow-x: auto;
-  }
-
-  .card > table {
-    min-width: 560px;
-  }
-
-  .messages-grid {
-    grid-template-columns: minmax(0, 1fr);
-    min-height: 0;
-  }
-
-  /* !important: the pane sets display:flex inline. */
-  .messages-grid.has-active .conversation-list,
-  .messages-grid:not(.has-active) .conversation-pane {
-    display: none !important;
-  }
-
-  .messages-grid .conversation-pane {
-    min-height: 70vh;
-  }
-
-  .back-to-list {
-    display: block;
-  }
-}
-
 /* ---------- Typography ---------- */
 .page-title {
   font-size: 26px;
@@ -704,4 +624,88 @@ label.field {
   border-top: 1px solid var(--border);
   color: var(--text-dim);
   font-size: 13px;
+}
+
+/* ---------- Phones ----------
+   Last in the file on purpose: these rules override the normal ones above
+   (for example two-column grids stacking), and equal-specificity rules that
+   come later would otherwise win and make the page wider than the screen. */
+@media (max-width: 768px) {
+  .shell {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    width: 100%;
+    height: auto;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    padding: 10px 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sidebar .logo {
+    padding: 0;
+  }
+
+  .menu-button {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .sidebar-nav {
+    display: none;
+    padding-top: 10px;
+  }
+
+  .sidebar.open .sidebar-nav {
+    display: flex;
+  }
+
+  .nav-link {
+    min-height: 44px;
+  }
+
+  .main {
+    padding: 20px 16px 48px;
+  }
+
+  .row.between {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .grid.cols-2 {
+    grid-template-columns: 1fr;
+  }
+
+  /* Wide tables scroll inside their card instead of widening the page. */
+  .card:has(> table) {
+    overflow-x: auto;
+  }
+
+  .card > table {
+    min-width: 560px;
+  }
+
+  .messages-grid {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  /* !important: the pane sets display:flex inline. */
+  .messages-grid.has-active .conversation-list,
+  .messages-grid:not(.has-active) .conversation-pane {
+    display: none !important;
+  }
+
+  .messages-grid .conversation-pane {
+    min-height: 70vh;
+  }
+
+  .back-to-list {
+    display: block;
+  }
 }
