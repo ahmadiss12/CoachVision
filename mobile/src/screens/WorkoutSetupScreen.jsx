@@ -488,7 +488,7 @@ export function WorkoutSetupScreen() {
                   onPress={() => setShowReadinessDetails((open) => !open)}
                   accessibilityRole="button"
                   accessibilityState={{ expanded: showReadinessDetails }}
-                  hitSlop={8}
+                  aria-expanded={showReadinessDetails}
                   style={styles.detailsToggle}
                 >
                   <Text style={[styles.detailsToggleText, { color: colors.brandAlt }]}>
@@ -628,7 +628,7 @@ const styles = StyleSheet.create({
     safe: { flex: 1 },
     fill: { flex: 1 },
     startBar: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16, borderTopWidth: 1, gap: 8 },
-    detailsToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 32 },
+    detailsToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 44 },
     detailsToggleText: { fontSize: 14, fontWeight: '800' },
     exerciseRoot: { flexGrow: 1 },
     scrollContent: { padding: 20, paddingBottom: 32, gap: 16 },

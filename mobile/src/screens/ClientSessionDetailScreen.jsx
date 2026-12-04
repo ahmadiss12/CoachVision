@@ -10,17 +10,11 @@ import { getExerciseMetadata } from '@/src/constants/exercise-metadata';
 import { getMySessionBreakdown } from '@/src/services/api/sessions';
 import { getClientSessionDetail } from '@/src/services/api/trainer';
 import { isScored } from '@/src/services/fatigue-plan';
+import { formatDateTime, formatDuration } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
 
 const SEVERITY_TONES = { high: 'danger', medium: 'warning', low: 'success' };
-
-function formatDuration(seconds) {
-    if (!seconds) return '0s';
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
-}
 
 export function ClientSessionDetailScreen() {
     const { clientId, sessionId, clientName } = useLocalSearchParams();
@@ -91,7 +85,7 @@ export function ClientSessionDetailScreen() {
           showBack
           icon="barbell-outline"
           title={detail.exerciseName}
-          subtitle={`${clientId ? clientName || 'Client' : 'Your workout'} · ${detail.endedAt ? new Date(detail.endedAt).toLocaleString() : ''}`}
+          subtitle={`${clientId ? clientName || 'Client' : 'Your workout'} · ${formatDateTime(detail.endedAt)}`}
         />
 
         {/* Headline numbers */}
