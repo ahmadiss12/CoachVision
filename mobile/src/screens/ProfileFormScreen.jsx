@@ -165,7 +165,7 @@ export function ProfileFormScreen({ mode }) {
                       borderRadius: 8,
                       borderWidth: 1,
                       borderStyle: 'solid',
-                      borderColor: fieldErrors.dob ? colors.danger : colors.border,
+                      borderColor: fieldErrors.dob ? colors.danger : colors.fieldBorder,
                       backgroundColor: colors.surface,
                       color: colors.textPrimary,
                       paddingLeft: 14,
@@ -177,7 +177,7 @@ export function ProfileFormScreen({ mode }) {
             ) : (<Pressable onPress={openDobPicker} accessibilityRole="button" accessibilityLabel={dobDate ? `Date of birth, ${formatYmd(dobDate)}` : 'Choose your date of birth'} style={({ pressed }) => [
                     styles.dobField,
                     {
-                        borderColor: fieldErrors.dob ? colors.danger : colors.border,
+                        borderColor: fieldErrors.dob ? colors.danger : colors.fieldBorder,
                         backgroundColor: colors.surface,
                         opacity: pressed ? 0.9 : 1,
                     },
