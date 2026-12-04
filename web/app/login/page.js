@@ -1,17 +1,25 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { ErrorBox } from '@/components/ErrorBox';
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { login } = useAuth();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(searchParams.get('email') || '');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
   const [isBusy, setIsBusy] = useState(false);
+  const justReset = searchParams.get('reset') === '1';
+  const passwordRef = useRef(null);
+
+  useEffect(() => {
+    if (justReset) passwordRef.current?.focus();
+  }, [justReset]);
 
   const submit = async (event) => {
     event.preventDefault();
@@ -20,25 +28,32 @@ export default function LoginPage() {
     try {
       const me = await login(email.trim(), password);
       if (me.role === 'client') {
-        setError('This dashboard is for trainers and admins — clients use the mobile app.');
+        setError('This dashboard is for trainers and admins. Clients use the mobile app.');
         return;
       }
       router.replace(me.role === 'admin' ? '/admin' : '/clients');
     } catch (err) {
-      setError(err?.message || 'Login failed.');
+      setError(err?.message || "Couldn't sign in.");
     } finally {
       setIsBusy(false);
     }
   };
 
+  const forgotHref = `/forgot-password${email.trim() ? `?email=${encodeURIComponent(email.trim())}` : ''}`;
+
   return (
-    <div className="login-wrap">
+    <main className="login-wrap">
       <form className="login-card" onSubmit={submit}>
         <h1>
           Coach<span>Vision</span>
         </h1>
         <p className="muted">Trainer &amp; admin dashboard. Sign in with your account.</p>
-        {error ? <ErrorBox>{error}</ErrorBox> : null}
+        {justReset ? (
+          <p className="notice" role="status">
+            Password changed. Sign in with your new password.
+          </p>
+        ) : null}
+        {error ? <ErrorBox style={{ marginBottom: 0 }}>{error}</ErrorBox> : null}
         <div>
           <label className="field" htmlFor="email">
             Email
@@ -47,6 +62,7 @@ export default function LoginPage() {
             id="email"
             className="input"
             type="email"
+            autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
@@ -59,22 +75,31 @@ export default function LoginPage() {
           </label>
           <input
             id="password"
+            ref={passwordRef}
             className="input"
             type="password"
+            autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••"
             required
           />
+          <Link href={forgotHref} className="link-button" style={{ marginTop: 6 }}>
+            Forgot password?
+          </Link>
         </div>
         <button className="btn" type="submit" disabled={isBusy}>
           {isBusy ? 'Signing in…' : 'Sign in'}
         </button>
-        <p className="muted">
-          Forgot your password? Reset it from the CoachVision app: tap <b>Forgot password?</b> on its
-          sign-in screen.
-        </p>
       </form>
-    </div>
+    </main>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginForm />
+    </Suspense>
   );
 }

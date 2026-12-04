@@ -308,6 +308,7 @@ tr.clickable:hover td {
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   background: var(--primary);
   color: var(--on-primary);
@@ -548,6 +549,54 @@ label.field {
 
 .login-card h1 span {
   color: var(--brand);
+}
+
+.field-error {
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 700;
+  margin-top: 6px;
+  line-height: 1.4;
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.notice {
+  background: color-mix(in srgb, var(--brand) 8%, var(--surface));
+  border: 1px solid var(--field-border);
+  border-radius: 9px;
+  padding: 10px 14px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.notice:empty {
+  display: none;
+}
+
+.link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: 32px;
+  color: var(--brand);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+.link-button:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.link-button:disabled {
+  color: var(--text-dim);
+  cursor: not-allowed;
 }
 
 /* ---------- Public legal pages (privacy policy, account deletion) ---------- */

@@ -124,3 +124,16 @@ export async function login(email, password) {
 export function logout() {
   saveTokens(null);
 }
+
+/** Step 1 of a forgotten password: email a 6-digit code. Resolves to { detail }. */
+export function requestPasswordReset(email) {
+  return rawRequest('/auth/password/forgot', { method: 'POST', body: { email } });
+}
+
+/** Step 2: set a new password with the emailed code. Resolves to { detail }. */
+export function resetPassword({ email, code, newPassword }) {
+  return rawRequest('/auth/password/reset', {
+    method: 'POST',
+    body: { email, code, new_password: newPassword },
+  });
+}
