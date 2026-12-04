@@ -1,27 +1,39 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
+
+/**
+ * The app's main button. Screen readers hear it as a button named after its
+ * title, and hear when it is disabled or busy. `busy` shows a spinner in place
+ * of the icon and blocks presses.
+ *
+ * accessibilityState is sent for iOS/Android; aria-disabled / aria-busy are
+ * sent as well because react-native-web 0.21 ignores accessibilityState.
+ */
 export function PrimaryButton({
     title,
     onPress,
     variant = 'primary',
     disabled,
+    busy = false,
     icon,
     iconPosition = 'left',
     style,
     textStyle,
+    accessibilityLabel,
     ...props
 }) {
     const { themeMode } = useAppState();
     const palette = getThemeColors(themeMode);
-    const isDisabled = disabled === true || disabled === 'true';
+    const isBusy = busy === true;
+    const isDisabled = disabled === true || disabled === 'true' || isBusy;
     const isSecondary = variant === 'secondary';
     const isDanger = variant === 'danger';
     const isGhost = variant === 'ghost';
     const backgroundColor = isDanger
-        ? palette.danger
+        ? palette.dangerStrong
         : isSecondary
             ? palette.surfaceAlt
             : isGhost
@@ -30,18 +42,32 @@ export function PrimaryButton({
     const foregroundColor = isSecondary || isGhost
         ? palette.textPrimary
         : '#FFFFFF';
-    const iconNode = icon ? (
-      <Ionicons name={icon} size={18} color={foregroundColor} />
+    const iconNode = isBusy ? (
+      <ActivityIndicator size="small" color={foregroundColor} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden />
+    ) : icon ? (
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+        <Ionicons name={icon} size={18} color={foregroundColor} />
+      </View>
     ) : null;
-    return (<Pressable disabled={isDisabled} style={({ pressed }) => [
+    return (<Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityState={{ disabled: isDisabled, busy: isBusy }}
+      aria-disabled={isDisabled}
+      aria-busy={isBusy}
+      disabled={isDisabled}
+      style={({ pressed }) => [
             styles.button,
             {
                 backgroundColor,
                 borderColor: isGhost ? 'transparent' : isSecondary ? palette.border : backgroundColor,
-                opacity: isDisabled ? 0.5 : pressed ? 0.82 : 1,
+                opacity: isDisabled && !isBusy ? 0.5 : pressed ? 0.82 : 1,
             },
             style,
-        ]} onPress={onPress} {...props}>
+        ]}
+      onPress={onPress}
+      {...props}
+    >
       {iconPosition === 'left' ? iconNode : null}
       <Text style={[styles.text, { color: foregroundColor }, textStyle]} numberOfLines={1}>
         {title}
