@@ -237,10 +237,20 @@ class ProgramDayInput(BaseModel):
 
 
 class ProgramCreateRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
+    """Body for creating or replacing a program. dayIndex 1 = Monday ... 7 = Sunday, 8 = Monday of week 2."""
+
+    name: str = Field(max_length=120)
     description: str | None = None
     weeks: int = Field(1, ge=1, le=4)
     days: list[ProgramDayInput] = Field(default_factory=list)
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Give the program a name.")
+        return value
 
 
 class ProgramExerciseResponse(BaseModel):
@@ -273,6 +283,7 @@ class ProgramResponse(BaseModel):
     description: str | None = None
     weeks: int
     created_at: datetime = Field(alias="createdAt")
+    updated_at: datetime | None = Field(default=None, alias="updatedAt")
     days: list[ProgramDayResponse] = Field(default_factory=list)
 
 
@@ -280,7 +291,11 @@ class AssignProgramRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     client_id: UUID = Field(alias="clientId")
-    start_date: str | None = Field(default=None, alias="startDate", description="YYYY-MM-DD; defaults to today")
+    start_date: str | None = Field(
+        default=None,
+        alias="startDate",
+        description="YYYY-MM-DD; moved back to its Monday. Defaults to the Monday of the client's current week.",
+    )
 
 
 class AssignmentResponse(BaseModel):
@@ -324,6 +339,7 @@ class TodayPlanResponse(BaseModel):
     assignment_id: UUID | None = Field(default=None, alias="assignmentId")
     day_index: int | None = Field(default=None, alias="dayIndex")
     cycle_length: int | None = Field(default=None, alias="cycleLength")
+    start_date: date | None = Field(default=None, alias="startDate")
     day_notes: str | None = Field(default=None, alias="dayNotes")
     message: str | None = None
     exercises: list[PlanExerciseResponse] = Field(default_factory=list)

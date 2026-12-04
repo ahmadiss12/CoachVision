@@ -1,12 +1,14 @@
 """Program builder (trainer) and Today's-plan (client) endpoints — Phase 2.
 
-The client's daily plan is resolved from their most recent active assignment:
-the program cycles from start_date over weeks*7 days, and each prescribed
+The client's daily plan is resolved from their most recent active assignment.
+Day indexes are weekdays: 1 = Monday ... 7 = Sunday, 8 = Monday of week 2, and
+so on up to weeks*7. An assignment starts on the Monday of the client's local
+week, so the program cycles from that Monday over weeks*7 days, and each prescribed
 exercise's targets are adjusted by the readiness engine (rule_v1) so a
 fatigued client automatically gets a lighter day.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -67,12 +69,8 @@ def _load_program(db: DbSession, trainer_id: UUID, program_id: UUID) -> Program:
     return program
 
 
-@router.post("/trainer/programs", response_model=ProgramResponse, status_code=status.HTTP_201_CREATED)
-def create_program(
-    payload: ProgramCreateRequest,
-    db: DbSession = Depends(get_db),
-    trainer: User = Depends(require_role("trainer")),
-) -> ProgramResponse:
+def _validate_program(db: DbSession, payload: ProgramCreateRequest) -> None:
+    """Shared checks for create and update: day range, duplicates, known exercises."""
     cycle_length = payload.weeks * 7
     seen_days: set[int] = set()
     for day in payload.days:
@@ -97,12 +95,9 @@ def create_program(
                     detail=f"Unknown exercise: {item.exercise_id}",
                 )
 
-    program = Program(
-        trainer_id=trainer.id,
-        name=payload.name.strip(),
-        description=payload.description,
-        weeks=payload.weeks,
-    )
+
+def _build_days(program: Program, payload: ProgramCreateRequest) -> None:
+    """Append the payload's days and exercises to the program."""
     for day in payload.days:
         day_row = ProgramDay(day_index=day.day_index, notes=day.notes)
         for position, item in enumerate(day.exercises):
@@ -119,7 +114,48 @@ def create_program(
             )
         program.days.append(day_row)
 
+
+@router.post("/trainer/programs", response_model=ProgramResponse, status_code=status.HTTP_201_CREATED)
+def create_program(
+    payload: ProgramCreateRequest,
+    db: DbSession = Depends(get_db),
+    trainer: User = Depends(require_role("trainer")),
+) -> ProgramResponse:
+    _validate_program(db, payload)
+    program = Program(
+        trainer_id=trainer.id,
+        name=payload.name,
+        description=payload.description,
+        weeks=payload.weeks,
+    )
+    _build_days(program, payload)
+
     db.add(program)
+    db.commit()
+    db.refresh(program)
+    return ProgramResponse.model_validate(program)
+
+
+@router.put("/trainer/programs/{program_id}", response_model=ProgramResponse)
+def update_program(
+    program_id: UUID,
+    payload: ProgramCreateRequest,
+    db: DbSession = Depends(get_db),
+    trainer: User = Depends(require_role("trainer")),
+) -> ProgramResponse:
+    """Replace a program's name, length and days in place (same id, so assignments keep it)."""
+    program = _load_program(db, trainer.id, program_id)
+    _validate_program(db, payload)
+
+    program.name = payload.name
+    program.description = payload.description
+    program.weeks = payload.weeks
+    program.updated_at = datetime.now(timezone.utc)
+    # Delete the old days first so reusing a dayIndex does not hit the unique constraint.
+    program.days.clear()
+    db.flush()
+    _build_days(program, payload)
+
     db.commit()
     db.refresh(program)
     return ProgramResponse.model_validate(program)
@@ -170,7 +206,10 @@ def assign_program(
                 detail="startDate must be YYYY-MM-DD",
             ) from exc
     else:
-        start = datetime.now(timezone.utc).date()
+        client_user = db.get(User, payload.client_id)
+        start = _client_today(client_user) if client_user else _utcnow().date()
+    # Day indexes are weekdays, so the plan always starts on a Monday.
+    start = _monday_of(start)
 
     # One active plan per client (from this trainer): cancel previous ones.
     existing = db.scalars(
@@ -232,7 +271,8 @@ def client_assignments(
             .group_by(Session.assignment_id)
         ).all()
     )
-    today = datetime.now(timezone.utc).date()
+    client_user = db.get(User, client_id)
+    today = _client_today(client_user) if client_user else _utcnow().date()
     return [
         AssignmentResponse(
             id=row.id,
@@ -262,12 +302,28 @@ def cancel_assignment(
     db.commit()
 
 
+def _utcnow() -> datetime:
+    """Current time in UTC (a separate function so tests can freeze it)."""
+    return datetime.now(timezone.utc)
+
+
 def _client_today(user: User) -> date:
+    """Today's date where the client lives (their saved time zone, UTC if unknown)."""
     try:
         tz = ZoneInfo(user.timezone or "UTC")
-    except ZoneInfoNotFoundError:
+    except (ZoneInfoNotFoundError, ValueError):
         tz = ZoneInfo("UTC")
-    return datetime.now(tz).date()
+    return _utcnow().astimezone(tz).date()
+
+
+def _monday_of(day: date) -> date:
+    return day - timedelta(days=day.weekday())
+
+
+def _friendly_date(day: date, today: date) -> str:
+    """'Mon 7 Dec', with the year added when it is not this year."""
+    text = f"{day:%a} {day.day} {day:%b}"
+    return text if day.year == today.year else f"{text} {day.year}"
 
 
 @router.get("/me/plan/today", response_model=TodayPlanResponse)
@@ -308,7 +364,8 @@ def today_plan(
             trainer_name=trainer_name,
             assignment_id=assignment.id,
             cycle_length=cycle_length,
-            message=f"Your plan starts on {assignment.start_date.isoformat()}.",
+            start_date=assignment.start_date,
+            message=f"Your plan starts on {_friendly_date(assignment.start_date, today)}.",
         )
 
     day_index = (day_offset % cycle_length) + 1
@@ -322,8 +379,9 @@ def today_plan(
             assignment_id=assignment.id,
             day_index=day_index,
             cycle_length=cycle_length,
+            start_date=assignment.start_date,
             day_notes=day.notes if day else None,
-            message="Rest day — recover well.",
+            message="No training today. Rest and recover.",
         )
 
     exercises_by_id = {
@@ -384,6 +442,7 @@ def today_plan(
         assignment_id=assignment.id,
         day_index=day_index,
         cycle_length=cycle_length,
+        start_date=assignment.start_date,
         day_notes=day.notes,
         exercises=plan_items,
     )

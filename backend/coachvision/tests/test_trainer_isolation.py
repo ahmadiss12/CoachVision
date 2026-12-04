@@ -6,6 +6,7 @@ Postgres instance (and no Alembic run) is needed.
 
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -36,6 +37,15 @@ def _override_get_db():
 app.dependency_overrides[get_db] = _override_get_db
 # Plain TestClient (no context manager) so the lifespan/migration hook never runs.
 client = TestClient(app)
+
+# Programs run on weekdays (dayIndex 1 = Monday) and assignments start on the
+# Monday of the client's week, so program tests freeze "now" to a known day.
+MONDAY_30_NOV = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+WEDNESDAY_2_DEC = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
+
+
+def _frozen(moment: datetime):
+    return patch("coachvision.api.programs._utcnow", return_value=moment)
 
 
 def _register(email: str, role: str) -> dict[str, str]:
@@ -246,17 +256,22 @@ class TrainerIsolationTest(unittest.TestCase):
         )
         self.assertEqual(denied.status_code, 404)
 
-        assigned = client.post(
-            f"/v1/trainer/programs/{program_id}/assign",
-            json={"clientId": client_c_id},
-            headers=self.trainer_a,
-        )
+        # Assigned on a Thursday: the plan starts that week's Monday.
+        with _frozen(MONDAY_30_NOV + timedelta(days=3)):
+            assigned = client.post(
+                f"/v1/trainer/programs/{program_id}/assign",
+                json={"clientId": client_c_id},
+                headers=self.trainer_a,
+            )
         self.assertEqual(assigned.status_code, 200, assigned.text)
         self.assertEqual(assigned.json()["status"], "active")
+        self.assertEqual(assigned.json()["startDate"], "2026-11-30")
 
-        plan = client.get("/v1/me/plan/today", headers=self.client_c)
+        with _frozen(MONDAY_30_NOV + timedelta(days=7)):
+            plan = client.get("/v1/me/plan/today", headers=self.client_c)
         self.assertEqual(plan.status_code, 200, plan.text)
         body = plan.json()
+        self.assertEqual(body["startDate"], "2026-11-30")
         self.assertTrue(body["hasPlan"])
         self.assertFalse(body["restDay"])
         self.assertEqual(body["dayIndex"], 1)
@@ -291,16 +306,20 @@ class TrainerIsolationTest(unittest.TestCase):
         client_c_id = str(db.query(User).filter_by(email="client.c@test.dev").one().id)
         db.close()
 
-        client.post(
-            f"/v1/trainer/programs/{program_id}/assign",
-            json={"clientId": client_c_id},
-            headers=self.trainer_a,
-        )
-        plan = client.get("/v1/me/plan/today", headers=self.client_c)
+        # Assigned on Wednesday: the plan started Monday, so today is day 3 (no Tuesday-only work).
+        with _frozen(WEDNESDAY_2_DEC):
+            assigned = client.post(
+                f"/v1/trainer/programs/{program_id}/assign",
+                json={"clientId": client_c_id},
+                headers=self.trainer_a,
+            )
+            plan = client.get("/v1/me/plan/today", headers=self.client_c)
+        self.assertEqual(assigned.json()["startDate"], "2026-11-30")
         body = plan.json()
         self.assertTrue(body["hasPlan"])
         self.assertTrue(body["restDay"])
-        self.assertEqual(body["dayIndex"], 1)
+        self.assertEqual(body["dayIndex"], 3)
+        self.assertEqual(body["startDate"], "2026-11-30")
 
     def test_16_no_plan_message(self) -> None:
         plan = client.get("/v1/me/plan/today", headers=self.client_d)
