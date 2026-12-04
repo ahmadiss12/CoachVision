@@ -2,7 +2,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -46,16 +46,63 @@ const chunk = (items, size) => items.reduce((rows, item, index) => {
     return rows;
 }, []);
 
-function ReadinessStepper({ label, value, onDecrease, onIncrease, colors }) {
+function ReadinessStepper({ label, name, value, spokenValue, now, min, max, onDecrease, onIncrease, colors }) {
+    const spokenName = name ?? label.toLowerCase();
+    const isFirstValue = useRef(true);
+    useEffect(() => {
+        // Say the new value when it changes (not when the screen opens).
+        if (isFirstValue.current) {
+            isFirstValue.current = false;
+            return;
+        }
+        AccessibilityInfo.announceForAccessibility?.(`${label}, ${spokenValue}`);
+    }, [label, spokenValue]);
     return (<View style={styles.stepperRow}>
-      <Text style={[styles.stepperLabel, { color: colors.textSecondary }]}>{label}</Text>
+      <Text style={[styles.stepperLabel, { color: colors.textSecondary }]} importantForAccessibility="no" aria-hidden>{label}</Text>
       <View style={styles.stepperControls}>
-        <Pressable onPress={onDecrease} style={[styles.stepperButton, { borderColor: colors.border }]}>
-          <Ionicons name="remove" size={18} color={colors.textPrimary} />
+        <Pressable
+          onPress={onDecrease}
+          accessibilityRole="button"
+          accessibilityLabel={`Decrease ${spokenName}`}
+          disabled={now <= min}
+          style={({ pressed }) => [styles.stepperButton, { borderColor: colors.fieldBorder ?? colors.border, opacity: now <= min ? 0.45 : pressed ? 0.75 : 1 }]}
+        >
+          <Ionicons name="remove" size={20} color={colors.textPrimary} />
         </Pressable>
-        <Text style={[styles.stepperValue, { color: colors.textPrimary }]}>{value}</Text>
-        <Pressable onPress={onIncrease} style={[styles.stepperButton, { borderColor: colors.border }]}>
-          <Ionicons name="add" size={18} color={colors.textPrimary} />
+        <View
+          accessible
+          focusable
+          accessibilityRole="adjustable"
+          accessibilityLabel={label}
+          accessibilityValue={{ min, max, now, text: spokenValue }}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuenow={now}
+          aria-valuetext={spokenValue}
+          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+          onAccessibilityAction={(event) => {
+              if (event.nativeEvent.actionName === 'increment') onIncrease();
+              if (event.nativeEvent.actionName === 'decrement') onDecrease();
+          }}
+          accessibilityLiveRegion="polite"
+          onKeyDown={(event) => {
+              // Web: arrow keys work like a slider.
+              const key = event?.nativeEvent?.key ?? event?.key;
+              if (key === 'ArrowUp' || key === 'ArrowRight') onIncrease();
+              if (key === 'ArrowDown' || key === 'ArrowLeft') onDecrease();
+          }}
+          style={styles.stepperValueBox}
+        >
+          <Text style={[styles.stepperValue, { color: colors.textPrimary }]}>{value}</Text>
+        </View>
+        <Pressable
+          onPress={onIncrease}
+          accessibilityRole="button"
+          accessibilityLabel={`Increase ${spokenName}`}
+          disabled={now >= max}
+          style={({ pressed }) => [styles.stepperButton, { borderColor: colors.fieldBorder ?? colors.border, opacity: now >= max ? 0.45 : pressed ? 0.75 : 1 }]}
+        >
+          <Ionicons name="add" size={20} color={colors.textPrimary} />
         </Pressable>
       </View>
     </View>);
@@ -83,6 +130,7 @@ export function WorkoutSetupScreen() {
     const [showReadinessDetails, setShowReadinessDetails] = useState(false);
     const [difficulty, setDifficulty] = useState(preferredDifficulty);
     const [targetReps, setTargetReps] = useState(10);
+    const [targetSets, setTargetSets] = useState(1);
     const [sleepHours, setSleepHours] = useState(7.5);
     const [muscleSoreness, setMuscleSoreness] = useState(2);
     const [stress, setStress] = useState(2);
@@ -91,15 +139,31 @@ export function WorkoutSetupScreen() {
     const readinessRequestIdRef = useRef(0);
     const targetRepsRef = useRef(targetReps);
     const planParams = useLocalSearchParams();
+    // Opened from "Start with <exercise>" on Today's plan: the coach's target
+    // (already adjusted for today) wins over the readiness suggestion.
+    const planTarget = useMemo(() => {
+        if (!planParams?.exerciseId) {
+            return null;
+        }
+        const reps = Number(planParams.targetReps);
+        const sets = Number(planParams.targetSets);
+        return {
+            exerciseId: String(planParams.exerciseId),
+            reps: Number.isFinite(reps) && reps > 0 ? Math.round(reps) : null,
+            sets: Number.isFinite(sets) && sets > 0 ? Math.round(sets) : 1,
+        };
+        // Route params are read once, when the screen opens.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    const usesPlanTarget = Boolean(planTarget?.reps) && selectedExercise === planTarget?.exerciseId;
     useEffect(() => {
         loadExercises();
-        // Pre-fill from Today's plan when opened via a plan exercise.
-        if (planParams?.exerciseId) {
-            setSelectedExercise(String(planParams.exerciseId));
-        }
-        const planReps = Number(planParams?.targetReps);
-        if (Number.isFinite(planReps) && planReps > 0) {
-            setTargetReps(Math.round(planReps));
+        if (planTarget) {
+            setSelectedExercise(planTarget.exerciseId);
+            setTargetSets(planTarget.sets);
+            if (planTarget.reps) {
+                setTargetReps(planTarget.reps);
+            }
         }
         const planLoad = Number(planParams?.externalLoadKg);
         if (Number.isFinite(planLoad) && planLoad > 0) {
@@ -159,7 +223,7 @@ export function WorkoutSetupScreen() {
         const started = await startWorkout({
             exerciseName: selectedExercise,
             difficulty,
-            targetSets: 1,
+            targetSets,
             targetReps,
             assignmentId: planParams?.assignmentId ? String(planParams.assignmentId) : null,
             measurementType: meta.measurementType,
@@ -226,7 +290,9 @@ export function WorkoutSetupScreen() {
         if (requestId !== readinessRequestIdRef.current) {
             return;
         }
-        if (prediction) {
+        // The coach's plan target stays; the check still explains how you feel.
+        const keepPlanTarget = Boolean(planTarget?.reps) && exerciseId === planTarget?.exerciseId;
+        if (prediction && !keepPlanTarget) {
             const lastSession = findLatestSessionForExercise(history, exerciseId);
             const plan = buildSuggestedRepTarget({
                 prediction,
@@ -240,6 +306,7 @@ export function WorkoutSetupScreen() {
     }, [
         externalLoadKg,
         history,
+        planTarget,
         loadFatigueHistory,
         muscleSoreness,
         predictFatigue,
@@ -276,9 +343,24 @@ export function WorkoutSetupScreen() {
         }
         const meta = getExerciseMetadata(exerciseId);
         const defaultTarget = meta.measurementType === 'hold' ? 30 : 10;
-        setTargetReps(defaultTarget);
+        const isPlanExercise = Boolean(planTarget?.reps) && exerciseId === planTarget?.exerciseId;
+        setTargetReps(isPlanExercise ? planTarget.reps : defaultTarget);
+        setTargetSets(isPlanExercise ? planTarget.sets : 1);
         setSelectedExercise(exerciseId);
     };
+    // Back from "Choose intensity" goes to the exercise grid, unless the
+    // screen was opened straight from Today's plan: then it goes back there.
+    const backToGrid = planTarget ? undefined : () => setSelectedExercise(null);
+    useEffect(() => {
+        if (!selectedExercise || planTarget) {
+            return undefined;
+        }
+        const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+            setSelectedExercise(null);
+            return true;
+        });
+        return () => sub.remove();
+    }, [selectedExercise, planTarget]);
     const exerciseLabel = resolvedExercises.find((e) => e.id === selectedExercise)?.label ?? '';
     const selectedSupportsLoad = supportsExternalLoad(selectedExercise);
     return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
@@ -299,14 +381,14 @@ export function WorkoutSetupScreen() {
                             borderColor: colors.border,
                             opacity: pressed ? 0.9 : 1,
                         },
-                    ]} onPress={() => selectExercise(item.id)}>
+                    ]} onPress={() => selectExercise(item.id)} accessibilityRole="button" accessibilityLabel={item.label} accessibilityHint="Choose this exercise">
                     <View style={[styles.cardImageWrap, { backgroundColor: item.image ? colors.surfaceAlt : `${colors.brandAlt}14` }]}>
                       {item.image ? (<>
-                          <Image source={item.image} style={styles.cardImage} contentFit="cover" accessible={false}/>
-                          <View style={[styles.exerciseIconBadge, { backgroundColor: colors.surface }]}>
+                          <Image source={item.image} style={styles.cardImage} contentFit="cover" alt={`Photo of a person doing a ${item.label.toLowerCase()}`} accessibilityLabel={`Photo of a person doing a ${item.label.toLowerCase()}`}/>
+                          <View style={[styles.exerciseIconBadge, { backgroundColor: colors.surface }]} importantForAccessibility="no-hide-descendants" aria-hidden>
                             <Ionicons name={item.icon} size={18} color={colors.brandAlt} />
                           </View>
-                        </>) : (<View style={styles.cardIllustration} accessible={false}>
+                        </>) : (<View style={styles.cardIllustration} accessible accessibilityRole="image" accessibilityLabel={`Drawing of a ${item.label.toLowerCase()}`}>
                           <MaterialCommunityIcons name={item.illustration || 'dumbbell'} size={72} color={colors.brandAlt} />
                         </View>)}
                     </View>
@@ -319,13 +401,9 @@ export function WorkoutSetupScreen() {
           {latestError ? <Text style={[styles.error, { color: colors.danger }]}>{latestError}</Text> : null}
         </ScrollView>) : (<>
         <ScrollView style={styles.fill} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          <Pressable onPress={() => setSelectedExercise(null)} style={styles.backRow}>
-            <Ionicons name="chevron-back" size={22} color={colors.brandAlt}/>
-            <Text style={[styles.backText, { color: colors.brandAlt }]}>Change workout</Text>
-          </Pressable>
-
           <ScreenHeader
             showBack
+            onBackPress={backToGrid}
             icon="pulse-outline"
             title="Choose intensity"
             subtitle={exerciseLabel}
@@ -355,6 +433,10 @@ export function WorkoutSetupScreen() {
               <ReadinessStepper
                 label="Sleep"
                 value={`${sleepHours.toFixed(1)}h`}
+                spokenValue={`${sleepHours.toFixed(1)} hours`}
+                now={sleepHours}
+                min={4}
+                max={10}
                 onDecrease={() => setSleepHours((prev) => clamp(prev - 0.5, 4, 10))}
                 onIncrease={() => setSleepHours((prev) => clamp(prev + 0.5, 4, 10))}
                 colors={colors}
@@ -362,6 +444,10 @@ export function WorkoutSetupScreen() {
               <ReadinessStepper
                 label="Soreness"
                 value={`${muscleSoreness}/5`}
+                spokenValue={`${muscleSoreness} out of 5`}
+                now={muscleSoreness}
+                min={1}
+                max={5}
                 onDecrease={() => setMuscleSoreness((prev) => clamp(prev - 1, 1, 5))}
                 onIncrease={() => setMuscleSoreness((prev) => clamp(prev + 1, 1, 5))}
                 colors={colors}
@@ -369,6 +455,10 @@ export function WorkoutSetupScreen() {
               <ReadinessStepper
                 label="Stress"
                 value={`${stress}/5`}
+                spokenValue={`${stress} out of 5`}
+                now={stress}
+                min={1}
+                max={5}
                 onDecrease={() => setStress((prev) => clamp(prev - 1, 1, 5))}
                 onIncrease={() => setStress((prev) => clamp(prev + 1, 1, 5))}
                 colors={colors}
@@ -376,7 +466,12 @@ export function WorkoutSetupScreen() {
               {selectedSupportsLoad ? (
                 <ReadinessStepper
                   label="Load"
+                  name="load"
                   value={`${externalLoadKg} kg`}
+                  spokenValue={`${externalLoadKg} kilograms`}
+                  now={externalLoadKg}
+                  min={0}
+                  max={300}
                   onDecrease={() => setExternalLoadKg((prev) => clamp(prev - 2, 0, 300))}
                   onIncrease={() => setExternalLoadKg((prev) => clamp(prev + 2, 0, 300))}
                   colors={colors}
@@ -436,16 +531,36 @@ export function WorkoutSetupScreen() {
 
             <View style={[styles.targetPanel, { backgroundColor: colors.surfaceAlt }]}>
               <View style={styles.targetCopy}>
-                <Text style={[styles.targetTitle, { color: colors.textPrimary }]}>
-                  {suggestedPlan.label}
+                <Text style={[styles.targetTitle, { color: colors.textPrimary }]} accessibilityRole="header">
+                  {usesPlanTarget ? "Your coach's target" : suggestedPlan.label}
                 </Text>
                 <Text style={[styles.targetHint, { color: colors.textSecondary }]}>
-                  {suggestedPlan.detail}
+                  {usesPlanTarget
+                      ? `From today's plan: ${targetSets} ${targetSets === 1 ? 'set' : 'sets'} of ${planTarget.reps} ${suggestedPlan.unit}. You can still change it.`
+                      : suggestedPlan.detail}
                 </Text>
               </View>
+              {usesPlanTarget ? (
+                <ReadinessStepper
+                  label="Sets"
+                  value={`${targetSets} ${targetSets === 1 ? 'set' : 'sets'}`}
+                  spokenValue={`${targetSets} ${targetSets === 1 ? 'set' : 'sets'}`}
+                  now={targetSets}
+                  min={1}
+                  max={20}
+                  onDecrease={() => setTargetSets((prev) => clamp(prev - 1, 1, 20))}
+                  onIncrease={() => setTargetSets((prev) => clamp(prev + 1, 1, 20))}
+                  colors={colors}
+                />
+              ) : null}
               <ReadinessStepper
                 label={selectedMeta.targetLabel}
+                name="target"
                 value={`${targetReps} ${suggestedPlan.unit}`}
+                spokenValue={`${targetReps} ${suggestedPlan.unit}`}
+                now={targetReps}
+                min={targetStep}
+                max={maxTarget}
                 onDecrease={() => setTargetReps((prev) => clamp(prev - targetStep, targetStep, maxTarget))}
                 onIncrease={() => setTargetReps((prev) => clamp(prev + targetStep, targetStep, maxTarget))}
                 colors={colors}
@@ -460,10 +575,18 @@ export function WorkoutSetupScreen() {
             </View>
           </View>
 
-          <View style={styles.intensityList}>
+          <Text style={[styles.panelTitle, { color: colors.textPrimary }]} nativeID="intensity-label" accessibilityRole="header">Intensity</Text>
+          <View style={styles.intensityList} accessibilityRole="radiogroup" aria-labelledby="intensity-label">
             {difficulties.map((item) => {
                 const isActive = difficulty === item.id;
-                return (<Pressable key={item.id} onPress={() => chooseDifficulty(item.id)} style={[
+                return (<Pressable
+                    key={item.id}
+                    onPress={() => chooseDifficulty(item.id)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: isActive }}
+                    aria-checked={isActive}
+                    accessibilityLabel={`${item.label}. ${item.hint}`}
+                    style={[
                         styles.intensityCard,
                         {
                             backgroundColor: isActive ? colors.surfaceAlt : colors.surface,
@@ -554,14 +677,6 @@ const styles = StyleSheet.create({
         textAlign: 'center',
         marginTop: 8,
     },
-    backRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 4,
-        marginBottom: 4,
-        alignSelf: 'flex-start',
-    },
-    backText: { fontSize: 16, fontWeight: '600' },
     readinessCard: {
         borderRadius: 8,
         borderWidth: 1,
@@ -600,16 +715,16 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         gap: 8,
     },
+    stepperValueBox: { minWidth: 72, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
     stepperButton: {
-        width: 32,
-        height: 32,
+        width: 44,
+        height: 44,
         borderRadius: 8,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
     },
     stepperValue: {
-        width: 72,
         textAlign: 'center',
         fontSize: 14,
         fontWeight: '800',
