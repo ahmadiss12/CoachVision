@@ -534,7 +534,10 @@ export function AppStateProvider({ children }) {
             return { ok: true };
         } catch (error) {
             if (error?.status === 403) {
-                return { ok: false, message: 'Your current password is incorrect.' };
+                return { ok: false, field: 'currentPassword', message: 'Your current password is incorrect.' };
+            }
+            if (error?.status === 400) {
+                return { ok: false, field: 'newPassword', message: 'Choose a new password that is different from your current one.' };
             }
             return {
                 ok: false,
