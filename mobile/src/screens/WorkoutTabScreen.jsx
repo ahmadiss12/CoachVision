@@ -11,13 +11,6 @@ import { getThemeColors } from '@/src/theme/colors';
 
 const flows = [
     {
-        icon: 'play-circle-outline',
-        title: 'Guided live session',
-        text: 'Camera form tracking, voice cues, and session summary.',
-        route: '/(app)/workout-setup',
-        tone: 'brandAlt',
-    },
-    {
         icon: 'time-outline',
         title: 'Past sessions',
         text: 'Review scores, reps, duration, and workout notes.',
@@ -42,7 +35,7 @@ export function WorkoutTabScreen() {
         <ScreenHeader
           icon="barbell-outline"
           title="Workout"
-          subtitle="Choose the training flow you need right now."
+          subtitle="Start a workout or look back at your progress."
         />
 
         <Card style={styles.quickCard}>
@@ -51,11 +44,11 @@ export function WorkoutTabScreen() {
               <Ionicons name="flash-outline" size={24} color={colors.brandAlt} />
             </View>
             <View style={styles.quickCopy}>
-              <Text style={[styles.quickTitle, { color: colors.textPrimary }]}>Quick start</Text>
-              <Text style={[styles.quickText, { color: colors.textSecondary }]}>Begin with exercise setup and readiness target.</Text>
+              <Text style={[styles.quickTitle, { color: colors.textPrimary }]}>New workout</Text>
+              <Text style={[styles.quickText, { color: colors.textSecondary }]}>Pick an exercise and the camera checks your form as you go.</Text>
             </View>
           </View>
-          <PrimaryButton icon="play-outline" title="Start new workout" onPress={() => router.push('/(app)/workout-setup')}/>
+          <PrimaryButton icon="play-outline" title="Start new workout" accessibilityRole="button" onPress={() => router.push('/(app)/workout-setup')}/>
         </Card>
 
         <View style={styles.flowList}>
@@ -72,6 +65,7 @@ function FlowRow({ item, colors, onPress }) {
     return (
       <Pressable
         onPress={onPress}
+        accessibilityRole="button"
         style={({ pressed }) => [
           styles.flowRow,
           { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.86 : 1 },
