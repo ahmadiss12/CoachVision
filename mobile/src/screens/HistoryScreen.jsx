@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -8,6 +8,7 @@ import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { getExerciseMetadata } from '@/src/constants/exercise-metadata';
 import { isScored } from '@/src/services/fatigue-plan';
+import { exerciseIcon } from '@/src/services/exercise-icons';
 import { formatDateTime, formatDuration } from '@/src/services/format';
 import { exportDailyReportPdf } from '@/src/services/reports/daily-report-pdf';
 import { useAppState } from '@/src/state/app-state';
@@ -25,7 +26,7 @@ function HistoryItem({ item, colors, onOpen }) {
     <Card style={styles.item}>
       <View style={styles.itemHeader}>
         <View style={[styles.itemIcon, { backgroundColor: `${colors.brandAlt}22` }]}>
-          <Ionicons name="barbell-outline" size={20} color={colors.brandAlt} />
+          <MaterialCommunityIcons name={exerciseIcon(item.exerciseId ?? item.exerciseName)} size={22} color={colors.brandAlt} />
         </View>
         <View style={styles.itemCopy}>
           <Text style={[styles.itemTitle, { color: colors.textPrimary }]}>{item.exerciseName}</Text>

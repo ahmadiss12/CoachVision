@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Platform, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
@@ -9,6 +9,7 @@ import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { getExerciseMetadata } from '@/src/constants/exercise-metadata';
 import { listClientAssignments } from '@/src/services/api/programs';
 import { endClientLink, listClientSessions } from '@/src/services/api/trainer';
+import { exerciseIcon } from '@/src/services/exercise-icons';
 import { formatDate, formatDateTime, formatDuration } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 import { isScored } from '@/src/services/fatigue-plan';
@@ -196,7 +197,7 @@ export function ClientSessionsScreen() {
                   <Card style={styles.item}>
                     <View style={styles.itemHeader}>
                       <View style={[styles.itemIcon, { backgroundColor: `${colors.brandAlt}22` }]}>
-                        <Ionicons name="barbell-outline" size={20} color={colors.brandAlt} />
+                        <MaterialCommunityIcons name={exerciseIcon(item.exerciseId)} size={22} color={colors.brandAlt} />
                       </View>
                       <View style={styles.itemCopy}>
                         <Text style={[styles.itemTitle, { color: colors.textPrimary }]}>
