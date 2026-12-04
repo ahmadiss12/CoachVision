@@ -10,14 +10,14 @@ import { Card } from '@/src/components/Card';
 import { MetricTile } from '@/src/components/MetricTile';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
-import { useAppState } from '@/src/state/app-state';
+import { getDisplayName, useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
 
 export function ProfileScreen() {
     const router = useRouter();
     const { authUser, userRole, profile, updateProfileAvatar, themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
-    const displayName = authUser?.email?.split('@')[0] ?? 'Athlete';
+    const displayName = getDisplayName(authUser);
     const isClient = userRole === 'client';
     const [isSavingPhoto, setIsSavingPhoto] = useState(false);
     const handleUploadAvatar = async () => {
@@ -163,7 +163,7 @@ const styles = StyleSheet.create({
         marginTop: 4,
     },
     roleText: { fontSize: 12, fontWeight: '900', textTransform: 'uppercase' },
-    userName: { fontWeight: '900', fontSize: 22, textTransform: 'capitalize' },
+    userName: { fontWeight: '900', fontSize: 22, textAlign: 'center' },
     userEmail: { fontSize: 13, fontWeight: '700' },
     metricGrid: { gap: 10 },
     metricRow: { flexDirection: 'row', gap: 10 },

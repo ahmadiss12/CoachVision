@@ -5,6 +5,7 @@ from datetime import date, datetime
 from uuid import UUID
 
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -15,11 +16,29 @@ class TokenPair(BaseModel):
     token_type: str = "bearer"
 
 
+DISPLAY_NAME_MAX = 80
+
+
+def _clean_display_name(value: str) -> str:
+    """The name as typed, without surrounding spaces: 1 to 80 characters."""
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("Enter your name.")
+    if len(cleaned) > DISPLAY_NAME_MAX:
+        raise ValueError(f"Keep your name to {DISPLAY_NAME_MAX} characters or fewer.")
+    return cleaned
+
+
 class RegisterRequest(BaseModel):
     email: str
     password: str = Field(min_length=6)
-    display_name: str = Field(min_length=1, max_length=80)
+    display_name: str = Field(min_length=1)
     role: str = Field(default="client", pattern="^(client|trainer)$")
+
+    @field_validator("display_name")
+    @classmethod
+    def _name_is_trimmed(cls, value: str) -> str:
+        return _clean_display_name(value)
 
 
 class LoginRequest(BaseModel):
@@ -68,6 +87,24 @@ class UpdateUserMeRequest(BaseModel):
     weekly_workout_target: int | None = Field(default=None, ge=1, le=14)
     timezone: str | None = None
     locale: str | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def _name_is_trimmed(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return _clean_display_name(value)
+
+    @field_validator("timezone")
+    @classmethod
+    def _timezone_is_known(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError("Unknown time zone.") from exc
+        return value
 
     @field_validator("avatar_url")
     @classmethod

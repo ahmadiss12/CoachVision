@@ -9,7 +9,7 @@ import { MetricTile } from '@/src/components/MetricTile';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { TodayPlanCard } from '@/src/components/TodayPlanCard';
-import { useAppState } from '@/src/state/app-state';
+import { getFirstName, useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
 
 function buildSuggestedPlan(input) {
@@ -70,7 +70,7 @@ export function HomeScreen() {
     const { authUser, history, latestSummary, profile, goals, bodyMetrics, themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
     const [hasCoachPlan, setHasCoachPlan] = useState(false);
-    const userLabel = authUser?.email ? authUser.email.split('@')[0] : 'athlete';
+    const firstName = getFirstName(authUser);
     const recentScore = latestSummary?.score ?? 0;
     const recentReps = latestSummary?.reps ?? 0;
     const now = new Date();
@@ -93,7 +93,7 @@ export function HomeScreen() {
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <ScreenHeader
           icon="home-outline"
-          eyebrow={`Hi ${userLabel}`}
+          eyebrow={`Hi ${firstName}`}
           title="Training dashboard"
           subtitle="A quick view of readiness, progress, and your next move."
         />

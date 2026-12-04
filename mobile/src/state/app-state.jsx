@@ -148,6 +148,33 @@ function goalsFromUser(user) {
     return { targetWeightKg: targetWeight, targetBodyFatPercent: targetBodyFat, weeklyWorkoutTarget: weekly };
 }
 
+function emailPrefix(user) {
+    return String(user?.email ?? '').split('@')[0] || '';
+}
+
+/** The name as the person typed it; the email prefix only if there is no name. */
+export function getDisplayName(user, fallback = 'Athlete') {
+    const name = String(user?.display_name ?? '').trim();
+    return name || emailPrefix(user) || fallback;
+}
+
+/** First word of the name, for greetings ("Hi Lina"). */
+export function getFirstName(user, fallback = 'there') {
+    const name = String(user?.display_name ?? '').trim();
+    if (name) {
+        return name.split(/\s+/)[0];
+    }
+    return emailPrefix(user) || fallback;
+}
+
+function deviceTimeZone() {
+    try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+    } catch {
+        return null;
+    }
+}
+
 export function AppStateProvider({ children }) {
     const [authUser, setAuthUser] = useState(null);
     const [authTokens, setAuthTokens] = useState(null);
@@ -270,9 +297,26 @@ export function AppStateProvider({ children }) {
         });
     };
 
+    // The server works out "today" for program days in the account's time zone,
+    // so keep it in step with the phone (fire and forget).
+    const syncTimeZone = (user) => {
+        const zone = deviceTimeZone();
+        if (!zone || !user || user.timezone === zone) {
+            return;
+        }
+        updateCurrentUser({ timezone: zone })
+            .then((updated) => {
+                setAuthUser((current) => (current && current.id === user.id
+                    ? { ...current, timezone: updated?.timezone ?? zone }
+                    : current));
+            })
+            .catch(() => undefined);
+    };
+
     const applyAuthenticatedUser = async (user) => {
         setAuthUser(user);
         hydrateProfileFromUser(user);
+        syncTimeZone(user);
         await loadUserLocalState(user);
     };
 
@@ -435,17 +479,18 @@ export function AppStateProvider({ children }) {
         const email = typeof input === 'string' ? input : input?.email;
         const password = typeof input === 'string' ? optionalPassword : input?.password;
         const role = typeof input === 'string' ? 'client' : input?.role || 'client';
+        const typedName = typeof input === 'string' ? '' : String(input?.displayName ?? '').trim();
         if (!email || !password) {
             setLatestError('Email and password are required.');
             return null;
         }
         setIsBusy(true);
         try {
-            const inferredName = email.split('@')[0] || 'CoachVision User';
+            const displayName = typedName || email.split('@')[0] || 'CoachVision User';
             const tokens = await registerUser({
                 email,
                 password,
-                displayName: inferredName,
+                displayName,
                 role,
             });
             setTokensEverywhere(tokens);
@@ -603,6 +648,30 @@ export function AppStateProvider({ children }) {
         catch (error) {
             setProfile((prev) => (prev ? { ...prev, avatarUri: previous } : prev));
             return { ok: false, message: error?.message || "Couldn't save your photo. Try again." };
+        }
+    };
+    /** Saves the name on the account and shows it everywhere at once. Returns { ok, message }. */
+    const updateDisplayName = async (name) => {
+        const trimmed = String(name ?? '').trim();
+        if (!trimmed) {
+            return { ok: false, message: 'Enter your name.' };
+        }
+        const run = () => updateCurrentUser({ display_name: trimmed });
+        try {
+            let updated;
+            try {
+                updated = await run();
+            } catch (error) {
+                if (error?.status !== 401 || !(await ensureFreshAccessToken())) {
+                    throw error;
+                }
+                updated = await run();
+            }
+            setAuthUser((current) => (current ? { ...current, display_name: updated?.display_name ?? trimmed } : current));
+            return { ok: true };
+        }
+        catch (error) {
+            return { ok: false, message: error?.message || "Couldn't save your name. Check your connection." };
         }
     };
     const pushGoalsToAccount = (key, next) => {
@@ -971,6 +1040,7 @@ export function AppStateProvider({ children }) {
         saveGoals,
         saveWorkoutPreferences,
         updateProfileAvatar,
+        updateDisplayName,
         addBodyMetricEntry,
         clearError,
         setLatestError,
