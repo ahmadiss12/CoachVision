@@ -39,5 +39,5 @@ Thumbs.db
 
 # Store assets kept local: uploaded straight to Play Console / YouTube,
 # never needed in the repo, and video files bloat clone size permanently.
-store-assets/*.mp4
-store-assets/*.mov
+play-store-release/store-assets/*.mp4
+play-store-release/store-assets/*.mov
