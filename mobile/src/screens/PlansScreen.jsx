@@ -36,7 +36,7 @@ function planHighlights(plan, plans) {
         return [
             'Every exercise, including weighted training',
             'The full form review after every workout',
-            'Readiness score, the reasons behind it, and a next-session target',
+            'How ready you are out of 100, why, and a target for next time',
             'Unlimited workout history',
             'Body-fat tracking',
             'Daily report as a PDF',

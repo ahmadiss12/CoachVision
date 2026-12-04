@@ -545,14 +545,14 @@ export function WorkoutSetupScreen() {
             {loadIsLocked ? (
               <LockedNotice
                 plan={planForFeature('weighted_training')}
-                message="Log the weight you lift and count it toward your fatigue."
+                message="Log the weight you lift so your daily check-in counts it."
               />
             ) : null}
 
             {readinessLocked ? (
               <LockedNotice
                 plan={planForFeature('readiness_detail')}
-                message="See your readiness score, what is behind it, and a suggested target."
+                message="See how ready you are out of 100, why, and a suggested target."
               />
             ) : activeFatiguePrediction ? (
               <>

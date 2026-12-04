@@ -146,7 +146,7 @@ function FatigueOutlook({ prediction, summary, colors }) {
             </View>
             <LockedNotice
               plan={planForFeature('readiness_detail')}
-              message="See your readiness score, what is behind it, and a target for next time."
+              message="See how ready you are out of 100, why, and a target for next time."
             />
           </Card>
         );
