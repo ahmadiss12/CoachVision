@@ -1,15 +1,51 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { TrainerDashboardCard } from '@/src/components/TrainerDashboardCard';
-import { endClientLink, listClients } from '@/src/services/api/trainer';
+import { listClients } from '@/src/services/api/trainer';
+import { formatDate, toDate } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
+
+function daysAgo(value, now = new Date()) {
+    const date = toDate(value);
+    if (!date) {
+        return null;
+    }
+    const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    return Math.round((startOf(now) - startOf(date)) / 86400000);
+}
+
+/** "Last workout yesterday · 3 this week · avg 74" or "No workouts yet · linked Tue 1 Dec". */
+function describeClientActivity(client, now = new Date()) {
+    if (!client.lastWorkoutAt) {
+        return `No workouts yet · linked ${formatDate(client.linkedAt, now)}`;
+    }
+    const ago = daysAgo(client.lastWorkoutAt, now);
+    const when = ago === 0 ? 'today' : ago === 1 ? 'yesterday' : formatDate(client.lastWorkoutAt, now);
+    const parts = [`Last workout ${when}`, `${client.workoutsLast7Days ?? 0} this week`];
+    if (client.avgFormScore7d !== null && client.avgFormScore7d !== undefined) {
+        parts.push(`avg ${Math.round(client.avgFormScore7d)}`);
+    }
+    return parts.join(' · ');
+}
+
+const needsAttention = (client) => !(Number(client.workoutsLast7Days) > 0);
+
+/** Clients without a workout this week first; within each group, longest since they last trained first
+ * (someone who never trained counts from the day they linked). */
+function sortClientsForAttention(clients) {
+    const since = (c) => toDate(c.lastWorkoutAt ?? c.linkedAt)?.getTime() ?? 0;
+    return [...clients].sort((a, b) => {
+        const flag = Number(needsAttention(b)) - Number(needsAttention(a));
+        return flag !== 0 ? flag : since(a) - since(b);
+    });
+}
 
 export function TrainerClientsScreen() {
     const router = useRouter();
@@ -47,34 +83,18 @@ export function TrainerClientsScreen() {
         }, [refresh]),
     );
 
-    const confirmEndLink = (client) => {
-        Alert.alert(
-            'End coaching link',
-            `Stop coaching ${client.displayName}? You will lose access to their workout history.`,
-            [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                    text: 'End link',
-                    style: 'destructive',
-                    onPress: async () => {
-                        try {
-                            await endClientLink(client.clientId);
-                            refresh();
-                        } catch (err) {
-                            Alert.alert('Failed', err?.message || 'Could not end the link.');
-                        }
-                    },
-                },
-            ],
-        );
-    };
+    const sorted = sortClientsForAttention(clients);
+    const quietCount = clients.filter(needsAttention).length;
+    const subtitle = clients.length === 0
+        ? 'No active clients'
+        : `${clients.length} active ${clients.length === 1 ? 'client' : 'clients'}${quietCount > 0 ? ` · ${quietCount} without a workout this week` : ''}`;
 
     return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.container}>
         <ScreenHeader
           icon="people-outline"
           title="My clients"
-          subtitle={`${clients.length} active ${clients.length === 1 ? 'client' : 'clients'}`}
+          subtitle={subtitle}
         />
         {error ? (
           <Card style={styles.emptyCard}>
@@ -97,50 +117,62 @@ export function TrainerClientsScreen() {
           </Card>
         ) : (
           <FlatList
-            data={clients}
+            data={sorted}
             keyExtractor={(item) => item.clientId}
             refreshControl={<RefreshControl refreshing={isLoading} onRefresh={refresh} tintColor={colors.brandAlt} />}
             contentContainerStyle={styles.list}
             showsVerticalScrollIndicator={false}
-            renderItem={({ item }) => (
-              <Pressable
-                onPress={() =>
-                  router.push({
-                    pathname: '/(app)/client-sessions',
-                    params: { clientId: item.clientId, clientName: item.displayName },
-                  })
-                }
-                onLongPress={() => confirmEndLink(item)}
-              >
-                <Card style={styles.item}>
-                  <View style={[styles.itemIcon, { backgroundColor: `${colors.brandAlt}22` }]}>
-                    <Ionicons name="person-outline" size={20} color={colors.brandAlt} />
-                  </View>
-                  <View style={styles.itemCopy}>
-                    <Text style={[styles.itemTitle, { color: colors.textPrimary }]}>{item.displayName}</Text>
-                    <Text style={[styles.itemSub, { color: colors.textSecondary }]}>{item.email}</Text>
-                    <Text style={[styles.itemSub, { color: colors.textSecondary }]}>
-                      Linked {new Date(item.linkedAt).toLocaleDateString()}
-                    </Text>
-                  </View>
-                  <Pressable
-                    hitSlop={10}
-                    onPress={() =>
-                      router.push({
-                        pathname: '/(app)/chat',
-                        params: { partnerId: item.clientId, partnerName: item.displayName },
-                      })
-                    }
-                  >
-                    <Ionicons name="chatbubbles-outline" size={21} color={colors.brandAlt} />
-                  </Pressable>
-                  <Pressable hitSlop={10} onPress={() => confirmEndLink(item)}>
-                    <Ionicons name="close-circle-outline" size={22} color={colors.textSecondary} />
-                  </Pressable>
-                  <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
-                </Card>
-              </Pressable>
-            )}
+            renderItem={({ item }) => {
+                const quiet = needsAttention(item);
+                const activity = describeClientActivity(item);
+                return (
+                  <Card style={styles.item}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${item.displayName}. ${quiet ? 'No workout this week. ' : ''}${activity}`}
+                      accessibilityHint="Opens their workouts"
+                      onPress={() =>
+                        router.push({
+                          pathname: '/(app)/client-sessions',
+                          params: { clientId: item.clientId, clientName: item.displayName },
+                        })
+                      }
+                      style={({ pressed }) => [styles.itemMain, { opacity: pressed ? 0.8 : 1 }]}
+                    >
+                      <View style={[styles.itemIcon, { backgroundColor: quiet ? `${colors.warning}22` : `${colors.brandAlt}22` }]}>
+                        <Ionicons
+                          name={quiet ? 'alert-circle-outline' : 'person-outline'}
+                          size={22}
+                          color={quiet ? colors.warning : colors.brandAlt}
+                        />
+                      </View>
+                      <View style={styles.itemCopy}>
+                        <Text style={[styles.itemTitle, { color: colors.textPrimary }]}>{item.displayName}</Text>
+                        <Text style={[styles.itemSub, { color: colors.textSecondary }]} numberOfLines={1}>{item.email}</Text>
+                        <Text style={[styles.itemActivity, { color: quiet ? colors.textPrimary : colors.textSecondary }]}>
+                          {activity}
+                        </Text>
+                      </View>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Message ${item.displayName}`}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/(app)/chat',
+                          params: { partnerId: item.clientId, partnerName: item.displayName },
+                        })
+                      }
+                      style={({ pressed }) => [
+                        styles.chatButton,
+                        { backgroundColor: `${colors.brandAlt}1A`, borderColor: colors.border, opacity: pressed ? 0.8 : 1 },
+                      ]}
+                    >
+                      <Ionicons name="chatbubbles-outline" size={24} color={colors.brandAlt} />
+                    </Pressable>
+                  </Card>
+                );
+            }}
           />
         )}
       </View>
@@ -152,7 +184,17 @@ const styles = StyleSheet.create({
     safe: { flex: 1 },
     container: { flex: 1, padding: 20, gap: 14 },
     list: { gap: 10, paddingBottom: 24 },
-    item: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    item: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    itemMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 },
+    itemActivity: { fontSize: 13, fontWeight: '700', marginTop: 4, lineHeight: 18 },
+    chatButton: {
+        width: 56,
+        height: 56,
+        borderRadius: 10,
+        borderWidth: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
     itemIcon: {
         width: 44,
         height: 44,

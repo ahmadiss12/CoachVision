@@ -1,14 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { Alert, FlatList, Platform, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { getExerciseMetadata } from '@/src/constants/exercise-metadata';
 import { listClientAssignments } from '@/src/services/api/programs';
-import { listClientSessions } from '@/src/services/api/trainer';
+import { endClientLink, listClientSessions } from '@/src/services/api/trainer';
+import { formatDate, formatDateTime, formatDuration } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 import { isScored } from '@/src/services/fatigue-plan';
 import { getThemeColors } from '@/src/theme/colors';
@@ -68,13 +69,48 @@ export function ClientSessionsScreen() {
         refresh();
     }, [refresh]);
 
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-      <View style={styles.container}>
+    const [isEnding, setIsEnding] = useState(false);
+    const name = clientName || 'this client';
+
+    const endCoaching = async () => {
+        setIsEnding(true);
+        try {
+            await endClientLink(clientId);
+            router.replace('/(app)/(tabs)/clients');
+        } catch (err) {
+            setIsEnding(false);
+            const message = err?.message || 'Could not end coaching. Please try again.';
+            if (Platform.OS === 'web') {
+                setError(message);
+            } else {
+                Alert.alert('Could not end coaching', message);
+            }
+        }
+    };
+
+    const confirmEndCoaching = () => {
+        const title = 'End coaching';
+        const message = `Stop coaching ${name}? You will lose access to their workout history.`;
+        if (Platform.OS === 'web') {
+            // Alert.alert does nothing on web.
+            if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) {
+                endCoaching();
+            }
+            return;
+        }
+        Alert.alert(title, message, [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'End coaching', style: 'destructive', onPress: endCoaching },
+        ]);
+    };
+
+    const header = (
+      <View style={styles.headerBlock}>
         <ScreenHeader
           showBack
           icon="barbell-outline"
           title={clientName ? `${clientName}'s workouts` : 'Client workouts'}
-          subtitle={`${sessions.length} completed ${sessions.length === 1 ? 'session' : 'sessions'}`}
+          subtitle={`${sessions.length} completed ${sessions.length === 1 ? 'workout' : 'workouts'}`}
         />
         {activeAssignment ? (
           <Card style={styles.assignmentCard}>
@@ -86,7 +122,7 @@ export function ClientSessionsScreen() {
                 On plan: {activeAssignment.programName}
               </Text>
               <Text style={[styles.itemSub, { color: colors.textSecondary }]}>
-                Day {activeAssignment.daysElapsed ?? '--'} since {new Date(activeAssignment.startDate).toLocaleDateString()}
+                Day {activeAssignment.daysElapsed ?? '--'} since {formatDate(activeAssignment.startDate)}
                 {' · '}
                 {activeAssignment.sessionsCompleted} plan workout{activeAssignment.sessionsCompleted === 1 ? '' : 's'} completed
               </Text>
@@ -100,20 +136,47 @@ export function ClientSessionsScreen() {
             <PrimaryButton icon="refresh-outline" title="Try again" variant="secondary" onPress={refresh} style={styles.retryButton}/>
           </Card>
         ) : null}
-        {!error && sessions.length === 0 && !isLoading ? (
-          <Card style={styles.emptyCard}>
-            <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceAlt }]}>
-              <Ionicons name="calendar-clear-outline" size={28} color={colors.textSecondary} />
-            </View>
-            <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>No workouts yet</Text>
-            <Text style={[styles.empty, { color: colors.textSecondary }]}>
-              Completed sessions will appear here once your client works out.
-            </Text>
-          </Card>
-        ) : (
+      </View>
+    );
+
+    const emptyState = !error && !isLoading ? (
+      <Card style={styles.emptyCard}>
+        <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceAlt }]}>
+          <Ionicons name="calendar-clear-outline" size={28} color={colors.textSecondary} />
+        </View>
+        <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>No workouts yet</Text>
+        <Text style={[styles.empty, { color: colors.textSecondary }]}>
+          Finished workouts will appear here once your client trains.
+        </Text>
+      </Card>
+    ) : null;
+
+    const footer = clientId ? (
+      <View style={[styles.footer, { borderTopColor: colors.border }]}>
+        <Text style={[styles.footerText, { color: colors.textSecondary }]}>
+          Ending coaching removes your access to {name}&apos;s workouts and chat.
+        </Text>
+        <PrimaryButton
+          icon="close-circle-outline"
+          title={isEnding ? 'Ending…' : 'End coaching'}
+          variant="secondary"
+          accessibilityRole="button"
+          accessibilityLabel={`End coaching ${name}`}
+          disabled={isEnding}
+          onPress={confirmEndCoaching}
+          textStyle={{ color: colors.danger }}
+        />
+      </View>
+    ) : null;
+
+    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+      <View style={styles.container}>
           <FlatList
             data={sessions}
             keyExtractor={(item) => item.id}
+            ListHeaderComponent={header}
+            ListEmptyComponent={emptyState}
+            ListFooterComponent={footer}
             refreshControl={<RefreshControl refreshing={isLoading} onRefresh={refresh} tintColor={colors.brandAlt} />}
             contentContainerStyle={styles.list}
             showsVerticalScrollIndicator={false}
@@ -122,6 +185,8 @@ export function ClientSessionsScreen() {
                 const isHold = meta.measurementType === 'hold';
                 return (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityHint="Opens the full breakdown"
                     onPress={() =>
                       router.push({
                         pathname: '/(app)/client-session-detail',
@@ -139,7 +204,7 @@ export function ClientSessionsScreen() {
                           {formatExerciseName(item.exerciseId)}
                         </Text>
                         <Text style={[styles.itemSub, { color: colors.textSecondary }]}>
-                          {item.endedAt ? new Date(item.endedAt).toLocaleString() : '--'}
+                          {formatDateTime(item.endedAt)}
                         </Text>
                       </View>
                       <View style={[styles.scorePill, { backgroundColor: colors.surfaceAlt }]}>
@@ -159,7 +224,7 @@ export function ClientSessionsScreen() {
                       <MiniStat
                         icon="timer-outline"
                         label="time"
-                        value={`${item.durationSeconds ?? 0}s`}
+                        value={formatDuration(item.durationSeconds)}
                         colors={colors}
                       />
                       <MiniStat icon="speedometer-outline" label="level" value={item.difficulty || '--'} colors={colors} />
@@ -173,7 +238,6 @@ export function ClientSessionsScreen() {
                 );
             }}
           />
-        )}
       </View>
     </SafeAreaView>);
 }
@@ -191,8 +255,11 @@ function MiniStat({ icon, label, value, colors }) {
 const styles = StyleSheet.create({
     retryButton: { alignSelf: 'stretch', marginTop: 4 },
     safe: { flex: 1 },
-    container: { flex: 1, padding: 20, gap: 14 },
-    list: { gap: 10, paddingBottom: 24 },
+    container: { flex: 1, paddingHorizontal: 20 },
+    list: { gap: 10, paddingTop: 20, paddingBottom: 32 },
+    headerBlock: { gap: 14, marginBottom: 4 },
+    footer: { marginTop: 14, paddingTop: 18, borderTopWidth: StyleSheet.hairlineWidth, gap: 10 },
+    footerText: { fontSize: 13, lineHeight: 18 },
     assignmentCard: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     assignmentTitle: { fontWeight: '900', fontSize: 15 },
     item: { gap: 12 },
