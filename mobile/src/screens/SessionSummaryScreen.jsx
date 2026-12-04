@@ -14,6 +14,7 @@ import {
     fatigueLabel,
     isScored,
 } from '../services/fatigue-plan';
+import { formatDuration } from '../services/format';
 import { useAppState } from '../state/app-state';
 import { usePlan } from '../state/use-plan';
 import { getThemeColors } from '../theme/colors';
@@ -50,6 +51,10 @@ function IssueItem({ issue, breakdown, colors }) {
         {hasDetails ? (
           <Pressable
             onPress={() => setIsOpen((prev) => !prev)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: isOpen }}
+            aria-expanded={isOpen}
+            accessibilityLabel={`${isOpen ? 'Hide' : 'View'} details: ${issue.label}`}
             style={({ pressed }) => [
               styles.detailsButton,
               { borderColor: colors.border, opacity: pressed ? 0.82 : 1 },
@@ -168,7 +173,7 @@ function FatigueOutlook({ prediction, summary, colors }) {
           onPress={() => setShowDetails((open) => !open)}
           accessibilityRole="button"
           accessibilityState={{ expanded: showDetails }}
-          hitSlop={8}
+          aria-expanded={showDetails}
           style={styles.detailsToggle}
         >
           <Text style={[styles.detailsToggleText, { color: colors.brandAlt }]}>
@@ -324,7 +329,7 @@ export function SessionSummaryScreen() {
     const exerciseLabel = summaryMeta.label || latestSummary?.exerciseName;
 
     return (
-      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+      <SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
         <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
           <ScreenHeader
             showBack
@@ -350,7 +355,7 @@ export function SessionSummaryScreen() {
                 </View>
                 <View style={styles.metricRow}>
                   <MetricTile icon="repeat-outline" label={primaryStatLabel} value={latestSummary.reps} tone="brand" />
-                  <MetricTile icon="timer-outline" label="Duration" value={`${latestSummary.durationSec}s`} tone="info" />
+                  <MetricTile icon="timer-outline" label="Duration" value={formatDuration(latestSummary.durationSec)} tone="info" />
                   <MetricTile
                     icon="trophy-outline"
                     label={isScored(latestSummary.score) ? 'Score' : 'Not scored'}
@@ -382,7 +387,7 @@ export function SessionSummaryScreen() {
 }
 
 const styles = StyleSheet.create({
-    detailsToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 32 },
+    detailsToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 44 },
     detailsToggleText: { fontSize: 14, fontWeight: '800' },
     safe: { flex: 1 },
     container: { padding: 20, gap: 12, paddingBottom: 32 },
@@ -483,7 +488,7 @@ const styles = StyleSheet.create({
     issueMeta: { fontSize: 12, fontWeight: '800', marginTop: 2, textTransform: 'capitalize' },
     detailsButton: {
         alignSelf: 'flex-start',
-        minHeight: 34,
+        minHeight: 44,
         borderWidth: 1,
         borderRadius: 8,
         paddingHorizontal: 10,

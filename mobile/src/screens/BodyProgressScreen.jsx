@@ -8,6 +8,7 @@ import { LockedNotice } from '@/src/components/LockedNotice';
 import { MetricTile } from '@/src/components/MetricTile';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
+import { formatDate, toDate } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 import { usePlan } from '@/src/state/use-plan';
 import { getThemeColors } from '@/src/theme/colors';
@@ -17,6 +18,12 @@ function toNumber(text) {
     return Number.isFinite(value) ? value : 0;
 }
 
+/** Today as "YYYY-MM-DD" in the phone's own time zone. */
+function localIsoDay(now = new Date()) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 export function BodyProgressScreen() {
     const { bodyMetrics, profile, addBodyMetricEntry, loadBodyMetrics, themeMode } = useAppState();
     const { can, planForFeature } = usePlan();
@@ -24,7 +31,7 @@ export function BodyProgressScreen() {
     const colors = getThemeColors(themeMode);
     const [weightKg, setWeightKg] = useState(profile ? String(profile.weightKg) : '');
     const [bodyFatPercent, setBodyFatPercent] = useState(profile ? String(profile.bodyFatPercent) : '');
-    const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+    const [date, setDate] = useState(localIsoDay());
     const latest = bodyMetrics[0];
     const oldest = bodyMetrics[bodyMetrics.length - 1];
     const deltaWeight = useMemo(() => {
@@ -50,17 +57,25 @@ export function BodyProgressScreen() {
         loadBodyMetrics();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-      <View style={styles.container}>
+    const pickedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? toDate(date) : null;
+    const header = (
+      <View style={styles.header}>
         <ScreenHeader showBack icon="analytics-outline" title="Body progress" subtitle="Weight and body composition check-ins." />
 
         <Card style={styles.formCard}>
-          <Input icon="calendar-outline" label="Date" value={date} onChangeText={setDate}/>
+          <Input
+            icon="calendar-outline"
+            label="Date"
+            value={date}
+            onChangeText={setDate}
+            placeholder="YYYY-MM-DD"
+            hint={pickedDate ? formatDate(pickedDate) : 'Year-month-day, for example 2026-11-23'}
+          />
           <Input icon="scale-outline" label="Weight (kg)" value={weightKg} keyboardType="numeric" placeholder="e.g. 72" onChangeText={setWeightKg}/>
           {tracksBodyFat ? (
             <Input icon="water-outline" label="Body fat (%)" value={bodyFatPercent} keyboardType="numeric" placeholder="e.g. 18" onChangeText={setBodyFatPercent}/>
           ) : null}
-          <PrimaryButton icon="add-circle-outline" title="Add entry" onPress={addEntry}/>
+          <PrimaryButton icon="add-circle-outline" title="Add entry" accessibilityRole="button" onPress={addEntry}/>
         </Card>
 
         <View style={styles.summaryGrid}>
@@ -88,34 +103,42 @@ export function BodyProgressScreen() {
 
         <View style={styles.listHeader}>
           <Ionicons name="list-outline" size={18} color={colors.brandAlt} />
-          <Text style={[styles.listTitle, { color: colors.textPrimary }]}>History</Text>
+          <Text style={[styles.listTitle, { color: colors.textPrimary }]} accessibilityRole="header">History</Text>
         </View>
-        {bodyMetrics.length === 0 ? (<Card style={styles.emptyCard}>
+      </View>
+    );
+    // One list for the whole page: the form and summary are its header.
+    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
+      <FlatList
+        data={bodyMetrics}
+        keyExtractor={(item) => item.id}
+        ListHeaderComponent={header}
+        ListEmptyComponent={(
+          <Card style={styles.emptyCard}>
             <Ionicons name="clipboard-outline" size={28} color={colors.textSecondary} />
             <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
               No entries yet. Add your first check-in above.
             </Text>
-          </Card>) : (<FlatList
-            data={bodyMetrics}
-            keyExtractor={(item) => item.id}
-            contentContainerStyle={styles.listContent}
-            showsVerticalScrollIndicator={false}
-            renderItem={({ item, index }) => {
-                const previous = bodyMetrics[index + 1];
-                const deltaWeightRow = previous ? Number((item.weightKg - previous.weightKg).toFixed(1)) : null;
-                const deltaBodyFatRow = previous
-                    ? Number((item.bodyFatPercent - previous.bodyFatPercent).toFixed(1))
-                    : null;
-                return (<ProgressItem
-                  item={item}
-                  deltaWeightRow={deltaWeightRow}
-                  deltaBodyFatRow={deltaBodyFatRow}
-                  showBodyFat={tracksBodyFat}
-                  colors={colors}
-                />);
-            }}
-          />)}
-      </View>
+          </Card>
+        )}
+        contentContainerStyle={styles.listContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        renderItem={({ item, index }) => {
+            const previous = bodyMetrics[index + 1];
+            const deltaWeightRow = previous ? Number((item.weightKg - previous.weightKg).toFixed(1)) : null;
+            const deltaBodyFatRow = previous
+                ? Number((item.bodyFatPercent - previous.bodyFatPercent).toFixed(1))
+                : null;
+            return (<ProgressItem
+              item={item}
+              deltaWeightRow={deltaWeightRow}
+              deltaBodyFatRow={deltaBodyFatRow}
+              showBodyFat={tracksBodyFat}
+              colors={colors}
+            />);
+        }}
+      />
     </SafeAreaView>);
 }
 
@@ -141,7 +164,7 @@ function ProgressItem({ item, deltaWeightRow, deltaBodyFatRow, showBodyFat, colo
             <Ionicons name="calendar-outline" size={18} color={colors.brandAlt} />
           </View>
           <View style={styles.itemCopy}>
-            <Text style={[styles.itemDate, { color: colors.textPrimary }]}>{item.date}</Text>
+            <Text style={[styles.itemDate, { color: colors.textPrimary }]}>{formatDate(item.date)}</Text>
             <Text style={[styles.itemMeta, { color: colors.textSecondary }]}>
               {showBodyFat ? `${item.weightKg} kg | ${item.bodyFatPercent}%` : `${item.weightKg} kg`}
             </Text>
@@ -165,14 +188,14 @@ function DeltaBadge({ color, text }) {
 
 const styles = StyleSheet.create({
     safe: { flex: 1 },
-    container: { flex: 1, padding: 20, gap: 12 },
+    header: { gap: 12, marginBottom: 4 },
     formCard: { gap: 12 },
     summaryGrid: { flexDirection: 'row', gap: 10 },
     listHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
     listTitle: { fontSize: 17, fontWeight: '900' },
     emptyCard: { alignItems: 'center', gap: 10 },
     emptyText: { textAlign: 'center', lineHeight: 20 },
-    listContent: { gap: 8, paddingBottom: 24 },
+    listContent: { gap: 8, padding: 20, paddingBottom: 32 },
     itemCard: { gap: 10 },
     itemHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     itemIcon: {

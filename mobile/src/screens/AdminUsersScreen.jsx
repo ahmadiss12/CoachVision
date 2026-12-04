@@ -1,13 +1,42 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, FlatList, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { changeUserRole, deleteUser, getPlatformStats, listAllUsers } from '@/src/services/api/admin';
+import { formatDate } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
+
+const ROLES = [
+    { id: 'client', label: 'Client' },
+    { id: 'trainer', label: 'Trainer' },
+    { id: 'admin', label: 'Admin' },
+];
+
+// Alert.alert does nothing on web, so confirm there with the browser dialog.
+function confirmAction(title, message, actionText, onConfirm) {
+    if (Platform.OS === 'web') {
+        if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) {
+            onConfirm();
+        }
+        return;
+    }
+    Alert.alert(title, message, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: actionText, style: 'destructive', onPress: onConfirm },
+    ]);
+}
+
+function showProblem(title, message) {
+    if (Platform.OS === 'web') {
+        if (typeof window !== 'undefined') window.alert(`${title}\n\n${message}`);
+        return;
+    }
+    Alert.alert(title, message);
+}
 
 const ROLE_ICONS = {
     client: 'fitness-outline',
@@ -76,6 +105,8 @@ export function AdminUsersScreen() {
         );
     }, [users, query]);
 
+    const [openId, setOpenId] = useState(null);
+
     const applyRole = async (user, role) => {
         try {
             const updated = await withAuthRetry(() => changeUserRole(user.id, role));
@@ -83,61 +114,48 @@ export function AdminUsersScreen() {
             setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
             withAuthRetry(() => getPlatformStats()).then(setStats).catch(() => undefined);
         } catch (err) {
-            Alert.alert(
-                'Role change failed',
-                `${err?.message || 'Unknown error'}${err?.status ? ` (HTTP ${err.status})` : ''}`,
-            );
+            showProblem('Could not change the role', err?.message || 'Please try again.');
         }
     };
 
-    const pickRole = (user) => {
-        if (user.id === authUser?.id) {
-            Alert.alert('Not allowed', 'You cannot change your own admin role.');
+    const chooseRole = (user, role) => {
+        if (role === user.role || user.id === authUser?.id) {
             return;
         }
-        Alert.alert(
-            `Change role for ${user.displayName}`,
-            `Current role: ${user.role}. A demoted trainer loses access to all their clients.`,
-            [
-                { text: 'Cancel', style: 'cancel' },
-                ...['client', 'trainer', 'admin']
-                    .filter((role) => role !== user.role)
-                    .map((role) => ({
-                        text: `Make ${role}`,
-                        onPress: () => applyRole(user, role),
-                    })),
-            ],
-        );
+        if (user.role === 'trainer') {
+            confirmAction(
+                `Make ${user.displayName} a ${role}?`,
+                'They will stop being a trainer and lose access to all their clients.',
+                `Make ${role}`,
+                () => applyRole(user, role),
+            );
+            return;
+        }
+        applyRole(user, role);
     };
 
     const confirmDelete = (user) => {
         if (user.id === authUser?.id) {
-            Alert.alert('Not allowed', 'You cannot delete your own account.');
             return;
         }
-        Alert.alert(
+        confirmAction(
             `Delete ${user.displayName}?`,
-            'This permanently removes the account and ALL its data — workouts, metrics, coaching links. This cannot be undone.',
-            [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                    text: 'Delete forever',
-                    style: 'destructive',
-                    onPress: async () => {
-                        try {
-                            await withAuthRetry(() => deleteUser(user.id));
-                            setUsers((prev) => prev.filter((u) => u.id !== user.id));
-                            withAuthRetry(() => getPlatformStats()).then(setStats).catch(() => undefined);
-                        } catch (err) {
-                            Alert.alert('Delete failed', err?.message || 'Unknown error');
-                        }
-                    },
-                },
-            ],
+            'This permanently removes the account and all its data: workouts, body check-ins and coaching links. This cannot be undone.',
+            'Delete forever',
+            async () => {
+                try {
+                    await withAuthRetry(() => deleteUser(user.id));
+                    setUsers((prev) => prev.filter((u) => u.id !== user.id));
+                    setOpenId(null);
+                    withAuthRetry(() => getPlatformStats()).then(setStats).catch(() => undefined);
+                } catch (err) {
+                    showProblem('Could not delete the user', err?.message || 'Please try again.');
+                }
+            },
         );
     };
 
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.container}>
         <ScreenHeader
           icon="shield-checkmark-outline"
@@ -164,10 +182,16 @@ export function AdminUsersScreen() {
             placeholderTextColor={colors.textSecondary}
             autoCapitalize="none"
             autoCorrect={false}
+            accessibilityLabel="Search users"
           />
           {query ? (
-            <Pressable hitSlop={8} onPress={() => setQuery('')}>
-              <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+              onPress={() => setQuery('')}
+              style={styles.clearButton}
+            >
+              <Ionicons name="close-circle" size={20} color={colors.textSecondary} />
             </Pressable>
           ) : null}
         </View>
@@ -185,32 +209,98 @@ export function AdminUsersScreen() {
             refreshControl={<RefreshControl refreshing={isLoading} onRefresh={refresh} tintColor={colors.brandAlt} />}
             contentContainerStyle={styles.list}
             showsVerticalScrollIndicator={false}
-            renderItem={({ item }) => (
-              <Card style={styles.item}>
-                <View style={[styles.itemIcon, { backgroundColor: `${roleColors[item.role]}22` }]}>
-                  <Ionicons name={ROLE_ICONS[item.role] ?? 'person-outline'} size={20} color={roleColors[item.role]} />
-                </View>
-                <View style={styles.itemCopy}>
-                  <Text style={[styles.itemTitle, { color: colors.textPrimary }]}>
-                    {item.displayName}
-                    {item.id === authUser?.id ? '  (you)' : ''}
-                  </Text>
-                  <Text style={[styles.itemSub, { color: colors.textSecondary }]}>{item.email}</Text>
-                </View>
-                <Pressable
-                  onPress={() => pickRole(item)}
-                  style={[styles.roleBadge, { backgroundColor: `${roleColors[item.role]}1A`, borderColor: roleColors[item.role] }]}
-                >
-                  <Text style={[styles.roleText, { color: roleColors[item.role] }]}>{item.role}</Text>
-                  <Ionicons name="chevron-down" size={12} color={roleColors[item.role]} />
-                </Pressable>
-                {item.id !== authUser?.id ? (
-                  <Pressable hitSlop={8} onPress={() => confirmDelete(item)}>
-                    <Ionicons name="trash-outline" size={19} color={colors.danger} />
-                  </Pressable>
-                ) : null}
-              </Card>
-            )}
+            renderItem={({ item }) => {
+                const isMe = item.id === authUser?.id;
+                const isOpen = openId === item.id;
+                const tint = roleColors[item.role] ?? colors.brandAlt;
+                return (
+                  <Card style={styles.item}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: isOpen }}
+                      aria-expanded={isOpen}
+                      onPress={() => setOpenId(isOpen ? null : item.id)}
+                      style={({ pressed }) => [styles.itemRow, { opacity: pressed ? 0.8 : 1 }]}
+                    >
+                      <View style={[styles.itemIcon, { backgroundColor: `${tint}22` }]}>
+                        <Ionicons name={ROLE_ICONS[item.role] ?? 'person-outline'} size={20} color={tint} />
+                      </View>
+                      <View style={styles.itemCopy}>
+                        <Text style={[styles.itemTitle, { color: colors.textPrimary }]}>
+                          {item.displayName}
+                          {isMe ? '  (you)' : ''}
+                        </Text>
+                        <Text style={[styles.itemSub, { color: colors.textSecondary }]} numberOfLines={1}>{item.email}</Text>
+                        <Text style={[styles.itemSub, { color: colors.textSecondary }]}>
+                          <Text style={[styles.roleInline, { color: colors.textPrimary }]}>{ROLES.find((r) => r.id === item.role)?.label ?? item.role}</Text>
+                          {` · Joined ${formatDate(item.createdAt)}`}
+                        </Text>
+                      </View>
+                      <View style={styles.manage}>
+                        <Text style={[styles.manageText, { color: colors.brandAlt }]}>Manage</Text>
+                        <Ionicons name={isOpen ? 'chevron-up' : 'chevron-down'} size={16} color={colors.brandAlt} />
+                      </View>
+                    </Pressable>
+                    {isOpen ? (
+                      <View style={[styles.panel, { borderTopColor: colors.border }]}>
+                        <Text style={[styles.panelLabel, { color: colors.textSecondary }]} nativeID={`role-${item.id}`}>Role</Text>
+                        <View style={styles.roleRow} accessibilityRole="radiogroup" aria-labelledby={`role-${item.id}`}>
+                          {ROLES.map((role) => {
+                              const checked = item.role === role.id;
+                              return (
+                                <Pressable
+                                  key={role.id}
+                                  accessibilityRole="radio"
+                                  accessibilityState={{ checked, disabled: isMe }}
+                                  aria-checked={checked}
+                                  disabled={isMe}
+                                  onPress={() => chooseRole(item, role.id)}
+                                  style={[
+                                      styles.roleChoice,
+                                      {
+                                          borderColor: checked ? colors.brandAlt : colors.border,
+                                          backgroundColor: checked ? `${colors.brandAlt}1A` : colors.surfaceAlt,
+                                          borderWidth: checked ? 2 : 1,
+                                          opacity: isMe && !checked ? 0.6 : 1,
+                                      },
+                                  ]}
+                                >
+                                  {checked ? <Ionicons name="checkmark" size={16} color={colors.brandAlt} /> : null}
+                                  <Text style={[styles.roleChoiceText, { color: checked ? colors.brandAlt : colors.textPrimary }]}>{role.label}</Text>
+                                </Pressable>
+                              );
+                          })}
+                        </View>
+                        {isMe ? (
+                          <Text style={[styles.itemSub, { color: colors.textSecondary }]}>
+                            You can&apos;t change your own role or delete your own account here.
+                          </Text>
+                        ) : (
+                          <>
+                            {item.role === 'trainer' ? (
+                              <Text style={[styles.itemSub, { color: colors.textSecondary }]}>
+                                A trainer who gets a different role loses access to all their clients.
+                              </Text>
+                            ) : null}
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Delete user ${item.displayName}`}
+                              onPress={() => confirmDelete(item)}
+                              style={({ pressed }) => [
+                                  styles.deleteButton,
+                                  { borderColor: colors.danger, opacity: pressed ? 0.8 : 1 },
+                              ]}
+                            >
+                              <Ionicons name="trash-outline" size={18} color={colors.danger} />
+                              <Text style={[styles.deleteText, { color: colors.danger }]}>Delete user</Text>
+                            </Pressable>
+                          </>
+                        )}
+                      </View>
+                    ) : null}
+                  </Card>
+                );
+            }}
           />
         )}
       </View>
@@ -253,7 +343,37 @@ const styles = StyleSheet.create({
     },
     searchInput: { flex: 1, fontSize: 14, fontWeight: '600' },
     list: { gap: 10, paddingBottom: 24 },
-    item: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    item: { gap: 12 },
+    itemRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
+    clearButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
+    roleInline: { fontWeight: '800' },
+    manage: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+    manageText: { fontSize: 13, fontWeight: '800' },
+    panel: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, gap: 10 },
+    panelLabel: { fontSize: 13, fontWeight: '700' },
+    roleRow: { flexDirection: 'row', gap: 8 },
+    roleChoice: {
+        flex: 1,
+        minHeight: 44,
+        borderRadius: 8,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 4,
+    },
+    roleChoiceText: { fontSize: 14, fontWeight: '800' },
+    deleteButton: {
+        minHeight: 44,
+        borderRadius: 8,
+        borderWidth: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+        alignSelf: 'flex-start',
+        paddingHorizontal: 16,
+    },
+    deleteText: { fontSize: 15, fontWeight: '800' },
     itemIcon: {
         width: 44,
         height: 44,
@@ -264,16 +384,6 @@ const styles = StyleSheet.create({
     itemCopy: { flex: 1, minWidth: 0 },
     itemTitle: { fontWeight: '900', fontSize: 15, textTransform: 'capitalize' },
     itemSub: { fontSize: 12, marginTop: 2 },
-    roleBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 4,
-        borderWidth: 1,
-        borderRadius: 8,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-    },
-    roleText: { fontSize: 12, fontWeight: '900', textTransform: 'uppercase' },
     emptyCard: { alignItems: 'center', gap: 10, paddingVertical: 28 },
     empty: { textAlign: 'center', lineHeight: 20 },
 });

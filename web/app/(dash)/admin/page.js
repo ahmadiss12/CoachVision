@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { ErrorBox } from '@/components/ErrorBox';
 
 const ROLE_TONES = { client: 'brand', trainer: 'success', admin: 'warning' };
 const PLANS = ['free', 'plus', 'pro'];
@@ -84,7 +85,7 @@ export default function AdminPage() {
     <>
       <h1 className="page-title">Admin</h1>
       <p className="page-subtitle">Platform overview and user management.</p>
-      {error ? <div className="error-box">{error}</div> : null}
+      {error ? <ErrorBox>{error}</ErrorBox> : null}
 
       {stats ? (
         <div className="grid cols-4" style={{ marginBottom: 14 }}>
@@ -126,6 +127,8 @@ export default function AdminPage() {
         <div style={{ padding: 14, borderBottom: '1px solid var(--border)' }}>
           <input
             className="input"
+            type="search"
+            aria-label="Search users"
             placeholder="Search by name, email, or role…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -134,12 +137,14 @@ export default function AdminPage() {
         <table>
           <thead>
             <tr>
-              <th>User</th>
-              <th>Email</th>
-              <th>Joined</th>
-              <th>Role</th>
-              {showsPlans ? <th>Plan</th> : null}
-              <th />
+              <th scope="col">User</th>
+              <th scope="col">Email</th>
+              <th scope="col">Joined</th>
+              <th scope="col">Role</th>
+              {showsPlans ? <th scope="col">Plan</th> : null}
+              <th scope="col">
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -156,6 +161,7 @@ export default function AdminPage() {
                     <span className={`badge ${ROLE_TONES[u.role]}`}>{u.role}</span>
                   ) : (
                     <select
+                      aria-label={`Role for ${u.displayName}`}
                       className="select"
                       style={{ width: 120, padding: '5px 8px', fontSize: 13 }}
                       value={u.role}
@@ -170,6 +176,7 @@ export default function AdminPage() {
                 {showsPlans ? (
                   <td>
                     <select
+                      aria-label={`Plan for ${u.displayName}`}
                       className="select"
                       style={{ width: 100, padding: '5px 8px', fontSize: 13 }}
                       value={u.subscriptionPlan ?? 'free'}

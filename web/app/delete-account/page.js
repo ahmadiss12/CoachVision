@@ -23,7 +23,7 @@ export const metadata = {
 
 export default function DeleteAccountPage() {
   return (
-    <div className="legal-wrap">
+    <main className="legal-wrap">
       <Link href="/privacy" className="logo">
         Coach<span>Vision</span>
       </Link>
@@ -142,6 +142,6 @@ export default function DeleteAccountPage() {
         <Link href="/privacy">Privacy policy</Link> ·{' '}
         <Link href="/terms">Terms of service</Link>
       </div>
-    </div>
+    </main>
   );
 }

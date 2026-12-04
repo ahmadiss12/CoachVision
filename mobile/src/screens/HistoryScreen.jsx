@@ -5,9 +5,11 @@ import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { LockedNotice } from '@/src/components/LockedNotice';
+import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { getExerciseMetadata } from '@/src/constants/exercise-metadata';
 import { isScored } from '@/src/services/fatigue-plan';
+import { formatDateTime, formatDuration } from '@/src/services/format';
 import { exportDailyReportPdf } from '@/src/services/reports/daily-report-pdf';
 import { useAppState } from '@/src/state/app-state';
 import { usePlan } from '@/src/state/use-plan';
@@ -20,7 +22,6 @@ function HistoryItem({ item, colors, onOpen }) {
     return (<Pressable
       onPress={onOpen}
       accessibilityRole="button"
-      accessibilityLabel={`${item.exerciseName}, ${new Date(item.endedAt).toLocaleString()}. Open the full review.`}
       style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
     >
     <Card style={styles.item}>
@@ -30,7 +31,7 @@ function HistoryItem({ item, colors, onOpen }) {
         </View>
         <View style={styles.itemCopy}>
           <Text style={[styles.itemTitle, { color: colors.textPrimary }]}>{item.exerciseName}</Text>
-          <Text style={[styles.itemDate, { color: colors.textSecondary }]}>{new Date(item.endedAt).toLocaleString()}</Text>
+          <Text style={[styles.itemDate, { color: colors.textSecondary }]}>{formatDateTime(item.endedAt)}</Text>
         </View>
         <View style={[styles.scorePill, { backgroundColor: colors.surfaceAlt }]}>
           <Text style={[styles.scoreValue, { color: scored ? colors.success : colors.textSecondary }]}>{scored ? item.score : '—'}</Text>
@@ -39,7 +40,7 @@ function HistoryItem({ item, colors, onOpen }) {
       </View>
       <View style={styles.statRow}>
         <MiniStat icon="repeat-outline" label={primaryLabel} value={item.reps ?? 0} colors={colors} />
-        <MiniStat icon="timer-outline" label="time" value={`${item.durationSec ?? 0}s`} colors={colors} />
+        <MiniStat icon="timer-outline" label="time" value={formatDuration(item.durationSec)} colors={colors} />
         <MiniStat icon="speedometer-outline" label="level" value={item.difficulty || '--'} colors={colors} />
       </View>
       <View style={styles.openHint}>
@@ -98,18 +99,21 @@ export function HistoryScreen() {
         message="Older workouts are saved and come back when you upgrade."
       />
     );
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.container}>
         <ScreenHeader
           showBack
           icon="time-outline"
           title="Workout history"
           subtitle={hiddenSessionCount > 0
-            ? `${history.length} of ${sessionCount} sessions shown`
-            : `${history.length} saved ${history.length === 1 ? 'session' : 'sessions'}`}
-          right={
+            ? `${history.length} of ${sessionCount} workouts shown`
+            : `${history.length} saved ${history.length === 1 ? 'workout' : 'workouts'}`}
+          right={history.length === 0 ? null : (
             <Pressable
               disabled={isExporting}
+              accessibilityRole="button"
+              accessibilityLabel={canExportPdf ? 'PDF' : 'PDF, needs a paid plan'}
+              accessibilityHint={canExportPdf ? "Makes a PDF of today's workouts to share" : 'Opens the plans page'}
               onPress={handleExportToday}
               style={({ pressed }) => [
                 styles.exportButton,
@@ -129,15 +133,22 @@ export function HistoryScreen() {
                 {isExporting ? 'Exporting' : 'PDF'}
               </Text>
             </Pressable>
-          }
+          )}
         />
         {history.length === 0 ? historyNotice : null}
         {history.length === 0 ? (<Card style={styles.emptyCard}>
             <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceAlt }]}>
               <Ionicons name="calendar-clear-outline" size={28} color={colors.textSecondary} />
             </View>
-            <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>No sessions yet</Text>
-            <Text style={[styles.empty, { color: colors.textSecondary }]}>Complete a workout and your summary will appear here.</Text>
+            <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>No workouts yet</Text>
+            <Text style={[styles.empty, { color: colors.textSecondary }]}>Finish a workout and its review will appear here.</Text>
+            <PrimaryButton
+              icon="play-outline"
+              title="Start a workout"
+              accessibilityRole="button"
+              onPress={() => router.push('/(app)/workout-setup')}
+              style={styles.emptyButton}
+            />
           </Card>) : (<FlatList
             ListFooterComponent={historyNotice}
             data={history}
@@ -201,10 +212,11 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     emptyTitle: { fontSize: 18, fontWeight: '900' },
+    emptyButton: { alignSelf: 'stretch', marginTop: 4 },
     empty: { textAlign: 'center', lineHeight: 20 },
     exportButton: {
         minWidth: 84,
-        height: 42,
+        height: 44,
         borderRadius: 8,
         borderWidth: 1,
         paddingHorizontal: 12,

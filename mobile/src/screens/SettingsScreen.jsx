@@ -15,15 +15,31 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { getBmiCategoryLabel } from '@/src/components/BmiGauge';
 import { Card } from '@/src/components/Card';
+import { FormNotice } from '@/src/components/FormNotice';
 import { Input } from '@/src/components/Input';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { TrainerDashboardCard } from '@/src/components/TrainerDashboardCard';
 import { LEGAL_PAGES, openLegalPage } from '@/src/services/legal-pages';
 import { planLabel } from '@/src/services/plan-access';
-import { useAppState } from '@/src/state/app-state';
+import { getDisplayName, useAppState } from '@/src/state/app-state';
 import { usePlan } from '@/src/state/use-plan';
 import { getThemeColors } from '@/src/theme/colors';
+import { validateDisplayNameInput, DISPLAY_NAME_MAX } from '@/src/services/validation/auth-form';
+
+/** "175 cm · 72 kg · BMI 23.5 (Normal)" */
+function describeBodyData(profile) {
+    if (!profile) {
+        return 'Not set yet';
+    }
+    const category = getBmiCategoryLabel(profile.bmi ?? null);
+    const bmi = profile.bmi ? ` · BMI ${profile.bmi}${category !== '--' ? ` (${category})` : ''}` : '';
+    return `${profile.heightCm} cm · ${profile.weightKg} kg${bmi}`;
+}
+
+function describeSessions(count) {
+    return count === 1 ? '1 session' : `${count} sessions`;
+}
 
 export function SettingsScreen() {
     const router = useRouter();
@@ -36,6 +52,7 @@ export function SettingsScreen() {
         profile,
         themeMode,
         toggleThemeMode,
+        updateDisplayName,
         userRole,
         loadEntitlements,
     } = useAppState();
@@ -48,12 +65,49 @@ export function SettingsScreen() {
         }, []),
     );
     const canUseWebDashboard = userRole === 'trainer' || userRole === 'admin';
+    // Body data, progress, goals and history only exist for people who train.
+    const isAthlete = userRole === 'client';
     const colors = getThemeColors(themeMode);
-    const bmiCategory = getBmiCategoryLabel(profile?.bmi ?? null);
-    const displayName = authUser?.email?.split('@')[0] ?? 'Athlete';
+    const displayName = getDisplayName(authUser);
+    const [isNameOpen, setIsNameOpen] = useState(false);
+    const [nameDraft, setNameDraft] = useState('');
+    const [nameError, setNameError] = useState(null);
+    const [nameServerError, setNameServerError] = useState(null);
+    const [isSavingName, setIsSavingName] = useState(false);
     const [isDeleteOpen, setIsDeleteOpen] = useState(false);
     const [deletePassword, setDeletePassword] = useState('');
     const [deleteError, setDeleteError] = useState(null);
+
+    const openNameSheet = () => {
+        setNameDraft(String(authUser?.display_name ?? '').trim());
+        setNameError(null);
+        setNameServerError(null);
+        setIsNameOpen(true);
+    };
+
+    const closeNameSheet = () => {
+        if (isSavingName) {
+            return;
+        }
+        setIsNameOpen(false);
+    };
+
+    const saveName = async () => {
+        const problem = validateDisplayNameInput(nameDraft);
+        setNameError(problem);
+        setNameServerError(null);
+        if (problem) {
+            return;
+        }
+        setIsSavingName(true);
+        const result = await updateDisplayName(nameDraft);
+        setIsSavingName(false);
+        if (result.ok) {
+            setIsNameOpen(false);
+            return;
+        }
+        setNameServerError(result.message);
+    };
 
     const openDeleteSheet = () => {
         setDeletePassword('');
@@ -86,9 +140,14 @@ export function SettingsScreen() {
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <ScreenHeader icon="options-outline" title="Settings" subtitle="Account, profile, and app preferences." />
 
-        <Pressable style={({ pressed }) => [styles.profileHeader, { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.86 : 1 }]} onPress={() => router.push('/(app)/(tabs)/profile')}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityHint="Opens your profile"
+          style={({ pressed }) => [styles.profileHeader, { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.86 : 1 }]}
+          onPress={() => router.push('/(app)/(tabs)/profile')}
+        >
           <View style={[styles.profileIcon, { backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}>
-            <Ionicons name="person" size={28} color={colors.brandAlt}/>
+            <Ionicons name="person" size={28} color={colors.brandAlt} aria-hidden />
           </View>
           <View style={styles.profileInfo}>
             <Text style={[styles.profileName, { color: colors.textPrimary }]}>{displayName}</Text>
@@ -96,7 +155,7 @@ export function SettingsScreen() {
               {authUser?.email ?? 'Not signed in'}
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary}/>
+          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} aria-hidden />
         </Pressable>
 
         <Card style={styles.listCard}>
@@ -111,25 +170,38 @@ export function SettingsScreen() {
         </Card>
 
         <Card style={styles.listCard}>
-          <SettingRow icon="create-outline" label="Edit body data" value={profile ? `${profile.heightCm} cm | ${profile.weightKg} kg` : 'Not set'} onPress={() => router.push('/(app)/profile-edit')} colors={colors}/>
-          <SettingRow icon="speedometer-outline" label="BMI and body composition" value={profile ? `BMI ${profile.bmi} | ${bmiCategory}` : 'Not set'} onPress={() => router.push('/(app)/profile-edit')} colors={colors}/>
-          <SettingRow icon="analytics-outline" label="Body progress tracker" value="Weight and body fat logs" onPress={() => router.push('/(app)/body-progress')} colors={colors}/>
-          <SettingRow icon="flag-outline" label="Goal settings" value="Weight, body fat, weekly sessions" onPress={() => router.push('/(app)/goals')} colors={colors}/>
-          <SettingRow icon="time-outline" label="Workout history" value={`${sessionCount} ${sessionCount === 1 ? 'session' : 'sessions'}`} onPress={() => router.push('/(app)/history')} colors={colors} isLast/>
+          <SettingRow icon="person-outline" label="Name" value={displayName} onPress={openNameSheet} colors={colors}/>
+          <SettingRow icon="lock-closed-outline" label="Change password" value="You stay signed in on this phone" onPress={() => router.push('/(app)/change-password')} colors={colors} isLast/>
         </Card>
+
+        {isAthlete ? (
+          <Card style={styles.listCard}>
+            <SettingRow icon="create-outline" label="Edit body data" value={describeBodyData(profile)} onPress={() => router.push('/(app)/profile-edit')} colors={colors}/>
+            <SettingRow icon="analytics-outline" label="Body progress tracker" value="Weight and body fat logs" onPress={() => router.push('/(app)/body-progress')} colors={colors}/>
+            <SettingRow icon="flag-outline" label="Goal settings" value="Weight, body fat, weekly sessions" onPress={() => router.push('/(app)/goals')} colors={colors}/>
+            <SettingRow icon="time-outline" label="Workout history" value={describeSessions(sessionCount)} onPress={() => router.push('/(app)/history')} colors={colors} isLast/>
+          </Card>
+        ) : null}
 
         <Card style={styles.preferenceCard}>
           <View style={styles.preferenceRow}>
             <View style={styles.preferenceIconText}>
               <View style={[styles.preferenceIcon, { backgroundColor: colors.surfaceAlt }]}>
-                <Ionicons name={themeMode === 'light' ? 'sunny-outline' : 'moon-outline'} size={20} color={colors.brandAlt} />
+                <Ionicons name={themeMode === 'light' ? 'sunny-outline' : 'moon-outline'} size={20} color={colors.brandAlt} aria-hidden />
               </View>
               <View style={styles.preferenceCopy}>
                 <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>Light mode</Text>
                 <Text style={[styles.rowValue, { color: colors.textSecondary }]}>Switch app theme</Text>
               </View>
             </View>
-            <Switch value={themeMode === 'light'} onValueChange={toggleThemeMode} thumbColor={themeMode === 'light' ? colors.brandAlt : '#f4f3f4'} trackColor={{ false: '#6B7280', true: '#99F6E4' }}/>
+            <Switch
+              accessibilityLabel="Light mode"
+              aria-label="Light mode"
+              value={themeMode === 'light'}
+              onValueChange={toggleThemeMode}
+              thumbColor={themeMode === 'light' ? colors.brandAlt : '#f4f3f4'}
+              trackColor={{ false: '#6B7280', true: '#99F6E4' }}
+            />
           </View>
         </Card>
 
@@ -139,16 +211,13 @@ export function SettingsScreen() {
         </Card>
 
         {canUseWebDashboard ? <TrainerDashboardCard /> : null}
-        <Card style={styles.listCard}>
-          <SettingRow icon="lock-closed-outline" label="Change password" value="You stay signed in on this phone" onPress={() => router.push('/(app)/change-password')} colors={colors} isLast/>
-        </Card>
 
-        <PrimaryButton icon="log-out-outline" title="Log out" variant="danger" onPress={logout}/>
+        <PrimaryButton icon="log-out-outline" title="Log out" variant="secondary" onPress={logout}/>
 
         <Card style={[styles.dangerCard, { borderColor: colors.danger }]}>
           <View style={styles.dangerHeader}>
-            <Ionicons name="warning-outline" size={18} color={colors.danger} />
-            <Text style={[styles.dangerTitle, { color: colors.danger }]}>Danger zone</Text>
+            <Ionicons name="warning-outline" size={18} color={colors.danger} aria-hidden />
+            <Text accessibilityRole="header" style={[styles.dangerTitle, { color: colors.danger }]}>Danger zone</Text>
           </View>
           <Text style={[styles.dangerCopy, { color: colors.textSecondary }]}>
             Deleting your account permanently removes your profile, workout history,
@@ -163,7 +232,7 @@ export function SettingsScreen() {
                 { borderColor: colors.danger, opacity: pressed ? 0.82 : 1 },
             ]}
           >
-            <Ionicons name="trash-outline" size={18} color={colors.danger} />
+            <Ionicons name="trash-outline" size={18} color={colors.danger} aria-hidden />
             <Text style={[styles.deleteButtonText, { color: colors.danger }]}>
               Delete my account
             </Text>
@@ -172,7 +241,69 @@ export function SettingsScreen() {
       </ScrollView>
 
       <Modal
+        visible={isNameOpen}
+        aria-label="Change your name"
+        transparent
+        animationType="fade"
+        onRequestClose={closeNameSheet}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalBackdrop}
+        >
+          <View
+            accessibilityViewIsModal
+            style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <Text accessibilityRole="header" style={[styles.modalTitle, { color: colors.textPrimary }]}>
+              Change your name
+            </Text>
+            <Text style={[styles.dangerCopy, { color: colors.textSecondary }]}>
+              This is how CoachVision greets you and how your coach sees you.
+            </Text>
+            <Input
+              label="Your name"
+              value={nameDraft}
+              onChangeText={(text) => {
+                  setNameDraft(text);
+                  setNameError(null);
+                  setNameServerError(null);
+              }}
+              placeholder="e.g. Lina Haddad"
+              icon="person-outline"
+              autoCapitalize="words"
+              autoComplete="name"
+              textContentType="name"
+              maxLength={DISPLAY_NAME_MAX}
+              editable={!isSavingName}
+              error={nameError}
+              onSubmitEditing={saveName}
+            />
+            <FormNotice message={nameServerError} />
+            <View style={styles.modalActions}>
+              <PrimaryButton
+                title="Cancel"
+                variant="secondary"
+                onPress={closeNameSheet}
+                disabled={isSavingName}
+                style={styles.modalAction}
+              />
+              <PrimaryButton
+                title={isSavingName ? 'Saving...' : 'Save name'}
+                accessibilityLabel="Save name"
+                icon="checkmark-outline"
+                onPress={saveName}
+                busy={isSavingName}
+                style={styles.modalAction}
+              />
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      <Modal
         visible={isDeleteOpen}
+        aria-label="Delete account?"
         transparent
         animationType="fade"
         onRequestClose={closeDeleteSheet}
@@ -181,10 +312,13 @@ export function SettingsScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.modalBackdrop}
         >
-          <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View
+            accessibilityViewIsModal
+            style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
             <View style={styles.dangerHeader}>
-              <Ionicons name="alert-circle-outline" size={22} color={colors.danger} />
-              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
+              <Ionicons name="alert-circle-outline" size={22} color={colors.danger} aria-hidden />
+              <Text accessibilityRole="header" style={[styles.modalTitle, { color: colors.textPrimary }]}>
                 Delete account?
               </Text>
             </View>
@@ -210,9 +344,7 @@ export function SettingsScreen() {
               textContentType="password"
             />
 
-            {deleteError ? (
-              <Text style={[styles.modalError, { color: colors.danger }]}>{deleteError}</Text>
-            ) : null}
+            <FormNotice message={deleteError} />
 
             <View style={styles.modalActions}>
               <PrimaryButton
@@ -224,10 +356,12 @@ export function SettingsScreen() {
               />
               <PrimaryButton
                 title={isBusy ? 'Deleting...' : 'Delete forever'}
+                accessibilityLabel="Delete forever"
                 variant="danger"
                 icon="trash-outline"
                 onPress={confirmDelete}
-                disabled={isBusy || deletePassword.length === 0}
+                busy={isBusy}
+                disabled={deletePassword.length === 0}
                 style={styles.modalAction}
               />
             </View>
@@ -238,15 +372,19 @@ export function SettingsScreen() {
 }
 
 function SettingRow({ icon, label, value, onPress, colors, isLast = false }) {
-    return (<Pressable onPress={onPress} style={({ pressed }) => [styles.row, { borderBottomColor: isLast ? 'transparent' : colors.border }, pressed && styles.rowPressed]}>
+    return (<Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, { borderBottomColor: isLast ? 'transparent' : colors.border }, pressed && styles.rowPressed]}
+    >
       <View style={[styles.rowIcon, { backgroundColor: colors.surfaceAlt }]}>
-        <Ionicons name={icon} size={18} color={colors.brandAlt}/>
+        <Ionicons name={icon} size={18} color={colors.brandAlt} aria-hidden />
       </View>
       <View style={styles.rowCopy}>
         <Text style={[styles.rowLabel, { color: colors.textPrimary }]}>{label}</Text>
         <Text style={[styles.rowValue, { color: colors.textSecondary }]}>{value}</Text>
       </View>
-      <Ionicons name="chevron-forward" size={18} color={colors.textSecondary}/>
+      <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} aria-hidden />
     </Pressable>);
 }
 
@@ -270,7 +408,7 @@ const styles = StyleSheet.create({
         borderWidth: 1,
     },
     profileInfo: { flex: 1, minWidth: 0 },
-    profileName: { fontSize: 17, fontWeight: '900', textTransform: 'capitalize' },
+    profileName: { fontSize: 17, fontWeight: '900' },
     profileEmail: { fontSize: 13, marginTop: 2, fontWeight: '700' },
     listCard: { paddingVertical: 0, paddingHorizontal: 0, overflow: 'hidden' },
     preferenceCard: { paddingVertical: 12 },
@@ -339,7 +477,6 @@ const styles = StyleSheet.create({
         gap: 14,
     },
     modalTitle: { fontSize: 18, fontWeight: '900' },
-    modalError: { fontSize: 13, fontWeight: '700' },
     // Stacked so neither label is cut off on narrow phones; the destructive action sits on top.
     modalActions: { flexDirection: 'column-reverse', gap: 10 },
     modalAction: { alignSelf: 'stretch' },

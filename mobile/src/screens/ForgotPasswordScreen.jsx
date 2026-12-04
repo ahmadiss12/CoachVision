@@ -4,13 +4,15 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
+import { FormErrorSummary, FormNotice } from '@/src/components/FormNotice';
 import { Input } from '@/src/components/Input';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { requestPasswordReset, resetPassword } from '@/src/services/api/auth';
 import {
-    validateEmailInput,
-    validateNewPasswordFields,
-    validateResetCode,
+    describeFieldErrors,
+    getForgotEmailErrors,
+    getResetErrors,
+    withoutFieldError,
 } from '@/src/services/validation/auth-form';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
@@ -28,6 +30,7 @@ export function ForgotPasswordScreen() {
     const [newPassword, setNewPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [error, setError] = useState(null);
+    const [fieldErrors, setFieldErrors] = useState({});
     const [info, setInfo] = useState(null);
     const [isBusy, setIsBusy] = useState(false);
     const [resendIn, setResendIn] = useState(0);
@@ -40,17 +43,19 @@ export function ForgotPasswordScreen() {
         return () => clearTimeout(timer);
     }, [resendIn]);
 
-    const edit = (setter) => (value) => {
+    const edit = (field, setter) => (value) => {
         setter(value);
+        setFieldErrors((current) => withoutFieldError(current, field));
         if (error) {
             setError(null);
         }
     };
 
     const sendCode = async () => {
-        const problem = validateEmailInput(email);
-        if (problem) {
-            setError(problem);
+        const errors = getForgotEmailErrors({ email });
+        setFieldErrors(errors);
+        if (Object.keys(errors).length > 0) {
+            setStep('email');
             return;
         }
         setIsBusy(true);
@@ -68,9 +73,9 @@ export function ForgotPasswordScreen() {
     };
 
     const submitReset = async () => {
-        const problem = validateResetCode(code) || validateNewPasswordFields({ newPassword, confirmPassword });
-        if (problem) {
-            setError(problem);
+        const errors = getResetErrors({ code, newPassword, confirmPassword });
+        setFieldErrors(errors);
+        if (Object.keys(errors).length > 0) {
             return;
         }
         setIsBusy(true);
@@ -91,7 +96,7 @@ export function ForgotPasswordScreen() {
           <View style={[styles.iconMark, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Ionicons name="key-outline" size={30} color={colors.brandAlt} />
           </View>
-          <Text style={[styles.title, { color: colors.textPrimary }]}>Forgot password</Text>
+          <Text accessibilityRole="header" style={[styles.title, { color: colors.textPrimary }]}>Forgot password</Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
             {step === 'email'
               ? "Enter your account's email. We'll send you a 6-digit code."
@@ -101,42 +106,44 @@ export function ForgotPasswordScreen() {
 
         <Card style={styles.formCard}>
           {step === 'email' ? (
-            <Input icon="mail-outline" label="Email" value={email} placeholder="you@example.com" keyboardType="email-address" textContentType="emailAddress" onChangeText={edit(setEmail)} />
+            <Input icon="mail-outline" label="Email" value={email} placeholder="you@example.com" keyboardType="email-address" textContentType="emailAddress" onChangeText={edit('email', setEmail)} error={fieldErrors.email} />
           ) : (
             <>
-              {info ? (
-                <View style={[styles.notice, { backgroundColor: `${colors.brandAlt}14`, borderColor: `${colors.brandAlt}55` }]}>
-                  <Ionicons name="mail-unread-outline" size={18} color={colors.brandAlt} />
-                  <Text style={[styles.noticeText, { color: colors.textPrimary }]}>
-                    {info} It expires in 15 minutes. Check your spam folder too.
-                  </Text>
-                </View>
-              ) : null}
-              <Input icon="keypad-outline" label="6-digit code" value={code} placeholder="123456" keyboardType="number-pad" maxLength={6} textContentType="oneTimeCode" autoComplete="one-time-code" onChangeText={edit(setCode)} />
-              <Input icon="lock-closed-outline" label="New password" value={newPassword} placeholder="At least 6 characters" secureTextEntry textContentType="newPassword" autoComplete="new-password" onChangeText={edit(setNewPassword)} />
-              <Input icon="lock-closed-outline" label="Confirm new password" value={confirmPassword} placeholder="Type it again" secureTextEntry textContentType="newPassword" autoComplete="new-password" onChangeText={edit(setConfirmPassword)} />
+              <FormNotice tone="info" icon="mail-unread-outline" message={info ? `${info} It expires in 15 minutes. Check your spam folder too.` : null} />
+              <Input icon="keypad-outline" label="6-digit code" value={code} placeholder="123456" keyboardType="number-pad" maxLength={6} textContentType="oneTimeCode" autoComplete="one-time-code" onChangeText={edit('code', setCode)} error={fieldErrors.code} />
+              <Input icon="lock-closed-outline" label="New password" value={newPassword} placeholder="At least 6 characters" secureTextEntry textContentType="newPassword" autoComplete="new-password" onChangeText={edit('newPassword', setNewPassword)} error={fieldErrors.newPassword} />
+              <Input icon="lock-closed-outline" label="Confirm new password" value={confirmPassword} placeholder="Type it again" secureTextEntry textContentType="newPassword" autoComplete="new-password" onChangeText={edit('confirmPassword', setConfirmPassword)} error={fieldErrors.confirmPassword} />
             </>
           )}
 
-          {error ? (
-            <View style={[styles.notice, { backgroundColor: `${colors.danger}18`, borderColor: `${colors.danger}55` }]}>
-              <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
-              <Text style={[styles.noticeText, { color: colors.danger }]}>{error}</Text>
-            </View>
-          ) : null}
+          <FormNotice message={error} />
+
+          <FormErrorSummary message={describeFieldErrors(fieldErrors)} />
 
           {step === 'email' ? (
-            <PrimaryButton icon="send-outline" title={isBusy ? 'Sending...' : 'Send code'} onPress={sendCode} disabled={isBusy} />
+            <PrimaryButton icon="send-outline" title={isBusy ? 'Sending...' : 'Send code'} accessibilityLabel="Send code" onPress={sendCode} busy={isBusy} />
           ) : (
             <>
-              <PrimaryButton icon="checkmark-done-outline" title={isBusy ? 'Saving...' : 'Reset password'} onPress={submitReset} disabled={isBusy} />
+              <PrimaryButton icon="checkmark-done-outline" title={isBusy ? 'Saving...' : 'Reset password'} accessibilityLabel="Reset password" onPress={submitReset} busy={isBusy} />
               <View style={styles.linkRow}>
-                <Pressable onPress={sendCode} disabled={isBusy || resendIn > 0} hitSlop={8}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={resendIn > 0 ? `Resend code in ${resendIn} seconds` : 'Resend code'}
+                  aria-disabled={isBusy || resendIn > 0}
+                  onPress={sendCode}
+                  disabled={isBusy || resendIn > 0}
+                  style={styles.textLink}
+                >
                   <Text style={[styles.link, { color: resendIn > 0 ? colors.textSecondary : colors.brandAlt }]}>
                     {resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
                   </Text>
                 </Pressable>
-                <Pressable onPress={() => { setStep('email'); setCode(''); setError(null); setInfo(null); }} hitSlop={8}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Use another email"
+                  onPress={() => { setStep('email'); setCode(''); setError(null); setFieldErrors({}); setInfo(null); }}
+                  style={styles.textLink}
+                >
                   <Text style={[styles.link, { color: colors.brandAlt }]}>Use another email</Text>
                 </Pressable>
               </View>
@@ -144,7 +151,12 @@ export function ForgotPasswordScreen() {
           )}
         </Card>
 
-        <Pressable onPress={() => router.replace('/(auth)/login')} hitSlop={8}>
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Back to sign in"
+          onPress={() => router.replace('/(auth)/login')}
+          style={[styles.textLink, styles.backLink]}
+        >
           <Text style={[styles.caption, { color: colors.brandAlt }]}>Back to sign in</Text>
         </Pressable>
       </ScrollView>
@@ -166,16 +178,10 @@ const styles = StyleSheet.create({
     title: { fontSize: 33, lineHeight: 38, fontWeight: '900' },
     subtitle: { fontSize: 16 },
     formCard: { gap: 14 },
-    notice: {
-        borderWidth: 1,
-        borderRadius: 8,
-        padding: 10,
-        flexDirection: 'row',
-        gap: 8,
-        alignItems: 'center',
-    },
-    noticeText: { flex: 1, fontSize: 13, fontWeight: '700', lineHeight: 18 },
-    linkRow: { flexDirection: 'row', justifyContent: 'space-between' },
+    linkRow: { flexDirection: 'row', justifyContent: 'space-between', marginVertical: -6 },
+    // 44 px tall so these text buttons are easy to tap (WCAG 2.5.8).
+    textLink: { minHeight: 44, minWidth: 44, justifyContent: 'center', paddingHorizontal: 4 },
+    backLink: { alignSelf: 'center' },
     link: { fontSize: 13, fontWeight: '800' },
     caption: { textAlign: 'center', fontWeight: '900' },
 });

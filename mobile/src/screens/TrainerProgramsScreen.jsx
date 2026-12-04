@@ -1,13 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { LockedNotice } from '@/src/components/LockedNotice';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
-import { deleteProgram, listPrograms } from '@/src/services/api/programs';
+import { describeTrainingDays, listPrograms } from '@/src/services/api/programs';
 import { useAppState } from '@/src/state/app-state';
 import { usePlan } from '@/src/state/use-plan';
 import { getThemeColors } from '@/src/theme/colors';
@@ -44,28 +44,6 @@ export function TrainerProgramsScreen() {
         }, [refresh]),
     );
 
-    const confirmDelete = (program) => {
-        Alert.alert(
-            `Delete "${program.name}"?`,
-            'Clients assigned to it will lose their plan.',
-            [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                    text: 'Delete',
-                    style: 'destructive',
-                    onPress: async () => {
-                        try {
-                            await deleteProgram(program.id);
-                            refresh();
-                        } catch (err) {
-                            Alert.alert('Failed', err?.message || 'Could not delete the program.');
-                        }
-                    },
-                },
-            ],
-        );
-    };
-
     // Only once the list has loaded, so the button does not flash away.
     const atProgramLimit = limits.maxPrograms != null && !isLoading && programs.length >= limits.maxPrograms;
 
@@ -86,6 +64,8 @@ export function TrainerProgramsScreen() {
           <PrimaryButton
             icon="add-circle-outline"
             title="New program"
+            accessibilityRole="button"
+            accessibilityLabel="New program"
             onPress={() => router.push('/(app)/program-builder')}
           />
         )}
@@ -108,6 +88,7 @@ export function TrainerProgramsScreen() {
             showsVerticalScrollIndicator={false}
             renderItem={({ item }) => {
                 const exerciseCount = item.days.reduce((sum, day) => sum + day.exercises.length, 0);
+                const trainingDays = describeTrainingDays(item);
                 return (
                   <Card style={styles.item}>
                     <View style={styles.itemHeader}>
@@ -117,25 +98,41 @@ export function TrainerProgramsScreen() {
                       <View style={styles.itemCopy}>
                         <Text style={[styles.itemTitle, { color: colors.textPrimary }]}>{item.name}</Text>
                         <Text style={[styles.itemSub, { color: colors.textSecondary }]}>
-                          {item.weeks} week{item.weeks > 1 ? 's' : ''} · {item.days.length} training day
-                          {item.days.length === 1 ? '' : 's'} · {exerciseCount} exercise{exerciseCount === 1 ? '' : 's'}
+                          {item.weeks} week{item.weeks > 1 ? 's' : ''} · {exerciseCount} exercise{exerciseCount === 1 ? '' : 's'}
                         </Text>
                       </View>
-                      <Pressable hitSlop={8} onPress={() => confirmDelete(item)}>
-                        <Ionicons name="trash-outline" size={19} color={colors.danger} />
-                      </Pressable>
                     </View>
-                    <PrimaryButton
-                      icon="person-add-outline"
-                      title="Assign to client"
-                      variant="secondary"
-                      onPress={() =>
-                        router.push({
-                          pathname: '/(app)/assign-program',
-                          params: { programId: item.id, programName: item.name },
-                        })
-                      }
-                    />
+                    <View style={styles.daysRow}>
+                      <Ionicons name="calendar-outline" size={16} color={colors.textSecondary} />
+                      <Text style={[styles.daysText, { color: colors.textPrimary }]}>{trainingDays}</Text>
+                    </View>
+                    <View style={styles.actions}>
+                      <PrimaryButton
+                        icon="create-outline"
+                        title="Edit"
+                        variant="secondary"
+                        accessibilityRole="button"
+                        accessibilityLabel={`Edit ${item.name}`}
+                        style={styles.editButton}
+                        onPress={() =>
+                          router.push({ pathname: '/(app)/program-builder', params: { programId: item.id } })
+                        }
+                      />
+                      <PrimaryButton
+                        icon="person-add-outline"
+                        title="Assign to client"
+                        variant="secondary"
+                        accessibilityRole="button"
+                        accessibilityLabel={`Assign to client: ${item.name}`}
+                        style={styles.assignButton}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/(app)/assign-program',
+                            params: { programId: item.id, programName: item.name },
+                          })
+                        }
+                      />
+                    </View>
                   </Card>
                 );
             }}
@@ -161,6 +158,11 @@ const styles = StyleSheet.create({
     itemCopy: { flex: 1, minWidth: 0 },
     itemTitle: { fontWeight: '900', fontSize: 16 },
     itemSub: { fontSize: 12, marginTop: 2 },
+    daysRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    daysText: { flex: 1, fontSize: 14, fontWeight: '800' },
+    actions: { flexDirection: 'row', gap: 10 },
+    editButton: { flex: 1 },
+    assignButton: { flex: 2 },
     emptyCard: { alignItems: 'center', gap: 10, paddingVertical: 28 },
     emptyIcon: {
         width: 58,

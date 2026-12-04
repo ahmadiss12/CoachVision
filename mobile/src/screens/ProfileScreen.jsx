@@ -10,14 +10,15 @@ import { Card } from '@/src/components/Card';
 import { MetricTile } from '@/src/components/MetricTile';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
-import { useAppState } from '@/src/state/app-state';
+import { formatBirthDate } from '@/src/services/format';
+import { getDisplayName, useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
 
 export function ProfileScreen() {
     const router = useRouter();
     const { authUser, userRole, profile, updateProfileAvatar, themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
-    const displayName = authUser?.email?.split('@')[0] ?? 'Athlete';
+    const displayName = getDisplayName(authUser);
     const isClient = userRole === 'client';
     const [isSavingPhoto, setIsSavingPhoto] = useState(false);
     const handleUploadAvatar = async () => {
@@ -108,7 +109,7 @@ export function ProfileScreen() {
 
             <Card style={styles.infoCard}>
               <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Profile details</Text>
-              <InfoRow icon="calendar-outline" label="Date of birth" value={profile?.dateOfBirth ?? '--'} colors={colors}/>
+              <InfoRow icon="calendar-outline" label="Date of birth" value={formatBirthDate(profile?.dateOfBirth)} colors={colors}/>
               <InfoRow icon="hourglass-outline" label="Age" value={profile ? `${profile.age}` : '--'} colors={colors}/>
             </Card>
 
@@ -163,7 +164,7 @@ const styles = StyleSheet.create({
         marginTop: 4,
     },
     roleText: { fontSize: 12, fontWeight: '900', textTransform: 'uppercase' },
-    userName: { fontWeight: '900', fontSize: 22, textTransform: 'capitalize' },
+    userName: { fontWeight: '900', fontSize: 22, textAlign: 'center' },
     userEmail: { fontSize: 13, fontWeight: '700' },
     metricGrid: { gap: 10 },
     metricRow: { flexDirection: 'row', gap: 10 },

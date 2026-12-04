@@ -27,16 +27,17 @@ export function WelcomeScreen() {
       <View style={styles.container}>
         <View style={styles.hero}>
           <View style={[styles.logoMark, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Ionicons name="body-outline" size={46} color={colors.brandAlt} />
+            <Ionicons name="body-outline" size={46} color={colors.brandAlt} aria-hidden />
           </View>
-          <Text style={[styles.title, { color: colors.textPrimary }]}>CoachVision</Text>
+          <Text accessibilityRole="header" style={[styles.title, { color: colors.textPrimary }]}>CoachVision</Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
             Put your phone where it can see your whole body. CoachVision counts your reps and tells you how to fix your form as you train.
           </Text>
+          {/* Plain labels, not buttons: nothing happens when they are tapped. */}
           <View style={styles.pillRow}>
             {featurePills.map((item) => (
               <View key={item.label} style={[styles.pill, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                <Ionicons name={item.icon} size={15} color={colors.brandAlt} />
+                <Ionicons name={item.icon} size={15} color={colors.brandAlt} aria-hidden />
                 <Text style={[styles.pillText, { color: colors.textPrimary }]}>{item.label}</Text>
               </View>
             ))}

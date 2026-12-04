@@ -5,6 +5,7 @@ from datetime import date, datetime
 from uuid import UUID
 
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -15,11 +16,29 @@ class TokenPair(BaseModel):
     token_type: str = "bearer"
 
 
+DISPLAY_NAME_MAX = 80
+
+
+def _clean_display_name(value: str) -> str:
+    """The name as typed, without surrounding spaces: 1 to 80 characters."""
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("Enter your name.")
+    if len(cleaned) > DISPLAY_NAME_MAX:
+        raise ValueError(f"Keep your name to {DISPLAY_NAME_MAX} characters or fewer.")
+    return cleaned
+
+
 class RegisterRequest(BaseModel):
     email: str
     password: str = Field(min_length=6)
-    display_name: str = Field(min_length=1, max_length=80)
+    display_name: str = Field(min_length=1)
     role: str = Field(default="client", pattern="^(client|trainer)$")
+
+    @field_validator("display_name")
+    @classmethod
+    def _name_is_trimmed(cls, value: str) -> str:
+        return _clean_display_name(value)
 
 
 class LoginRequest(BaseModel):
@@ -68,6 +87,24 @@ class UpdateUserMeRequest(BaseModel):
     weekly_workout_target: int | None = Field(default=None, ge=1, le=14)
     timezone: str | None = None
     locale: str | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def _name_is_trimmed(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return _clean_display_name(value)
+
+    @field_validator("timezone")
+    @classmethod
+    def _timezone_is_known(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError("Unknown time zone.") from exc
+        return value
 
     @field_validator("avatar_url")
     @classmethod
@@ -200,7 +237,9 @@ class InviteResponse(BaseModel):
 
 
 class InviteAcceptRequest(BaseModel):
-    token: str = Field(min_length=1)
+    # An 8-character code ("K7QF-4MZ2", any case, spaces or dashes allowed)
+    # or an older long token typed exactly.
+    token: str = Field(min_length=1, max_length=200)
 
 
 class InviteAcceptResponse(BaseModel):
@@ -255,6 +294,11 @@ class TrainerClientResponse(BaseModel):
     email: str
     status: str
     linked_at: datetime = Field(alias="linkedAt")
+    # Activity over the client's completed workouts. On /me/trainers these
+    # keep their defaults (a client doesn't see their coach's activity).
+    last_workout_at: datetime | None = Field(default=None, alias="lastWorkoutAt")
+    workouts_last_7_days: int = Field(default=0, alias="workoutsLast7Days")
+    avg_form_score_7d: int | None = Field(default=None, alias="avgFormScore7d")
 
 
 class ProgramExerciseInput(BaseModel):
@@ -277,10 +321,20 @@ class ProgramDayInput(BaseModel):
 
 
 class ProgramCreateRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
+    """Body for creating or replacing a program. dayIndex 1 = Monday ... 7 = Sunday, 8 = Monday of week 2."""
+
+    name: str = Field(max_length=120)
     description: str | None = None
     weeks: int = Field(1, ge=1, le=4)
     days: list[ProgramDayInput] = Field(default_factory=list)
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Give the program a name.")
+        return value
 
 
 class ProgramExerciseResponse(BaseModel):
@@ -313,6 +367,7 @@ class ProgramResponse(BaseModel):
     description: str | None = None
     weeks: int
     created_at: datetime = Field(alias="createdAt")
+    updated_at: datetime | None = Field(default=None, alias="updatedAt")
     days: list[ProgramDayResponse] = Field(default_factory=list)
 
 
@@ -320,7 +375,11 @@ class AssignProgramRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     client_id: UUID = Field(alias="clientId")
-    start_date: str | None = Field(default=None, alias="startDate", description="YYYY-MM-DD; defaults to today")
+    start_date: str | None = Field(
+        default=None,
+        alias="startDate",
+        description="YYYY-MM-DD; moved back to its Monday. Defaults to the Monday of the client's current week.",
+    )
 
 
 class AssignmentResponse(BaseModel):
@@ -364,6 +423,7 @@ class TodayPlanResponse(BaseModel):
     assignment_id: UUID | None = Field(default=None, alias="assignmentId")
     day_index: int | None = Field(default=None, alias="dayIndex")
     cycle_length: int | None = Field(default=None, alias="cycleLength")
+    start_date: date | None = Field(default=None, alias="startDate")
     day_notes: str | None = Field(default=None, alias="dayNotes")
     message: str | None = None
     exercises: list[PlanExerciseResponse] = Field(default_factory=list)

@@ -11,18 +11,12 @@ import { getExerciseMetadata } from '@/src/constants/exercise-metadata';
 import { getMySessionBreakdown } from '@/src/services/api/sessions';
 import { getClientSessionDetail } from '@/src/services/api/trainer';
 import { isScored } from '@/src/services/fatigue-plan';
+import { formatDateTime, formatDuration } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 import { usePlan } from '@/src/state/use-plan';
 import { getThemeColors } from '@/src/theme/colors';
 
 const SEVERITY_TONES = { high: 'danger', medium: 'warning', low: 'success' };
-
-function formatDuration(seconds) {
-    if (!seconds) return '0s';
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
-}
 
 export function ClientSessionDetailScreen() {
     const { clientId, sessionId, clientName } = useLocalSearchParams();
@@ -61,7 +55,7 @@ export function ClientSessionDetailScreen() {
     };
 
     if (error) {
-        return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+        return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
           <View style={styles.container}>
             <ScreenHeader showBack icon="barbell-outline" title="Session detail" subtitle={clientName || ''} />
             <Card style={styles.emptyCard}>
@@ -74,7 +68,7 @@ export function ClientSessionDetailScreen() {
     }
 
     if (!detail) {
-        return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+        return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
           <View style={[styles.container, styles.loading]}>
             <ActivityIndicator color={colors.brandAlt} size="large" />
           </View>
@@ -88,13 +82,13 @@ export function ClientSessionDetailScreen() {
     const targetTotal = (detail.targetSets || 1) * (detail.targetReps || 1);
     const compliance = targetTotal > 0 ? Math.round(((detail.totalReps || 0) / targetTotal) * 100) : null;
 
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <ScreenHeader
           showBack
           icon="barbell-outline"
           title={detail.exerciseName}
-          subtitle={`${clientId ? clientName || 'Client' : 'Your workout'} · ${detail.endedAt ? new Date(detail.endedAt).toLocaleString() : ''}`}
+          subtitle={`${clientId ? clientName || 'Client' : 'Your workout'} · ${formatDateTime(detail.endedAt)}`}
         />
 
         {/* Headline numbers */}
@@ -211,9 +205,11 @@ export function ClientSessionDetailScreen() {
 
             {feedback.fullReview === false ? (
               <LockedNotice
-                plan={planForFeature('full_client_session_detail')}
+                plan={planForFeature(clientId ? 'full_client_session_detail' : 'full_session_review')}
                 title="Summary view"
-                message="See every issue, all coaching actions and per-rep quality for your clients' sessions."
+                message={clientId
+                    ? "See every issue, all coaching actions and per-rep quality for your clients' workouts."
+                    : 'See every issue, all coaching actions and per-rep quality for each workout.'}
               />
             ) : null}
 

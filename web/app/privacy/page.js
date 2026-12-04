@@ -21,7 +21,7 @@ export const metadata = {
 
 export default function PrivacyPolicyPage() {
   return (
-    <div className="legal-wrap">
+    <main className="legal-wrap">
       <Link href="/privacy" className="logo">
         Coach<span>Vision</span>
       </Link>
@@ -291,6 +291,6 @@ export default function PrivacyPolicyPage() {
         <Link href="/terms">Terms of service</Link> ·{' '}
         <Link href="/delete-account">Account deletion</Link>
       </div>
-    </div>
+    </main>
   );
 }

@@ -14,8 +14,39 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { buildChatSocketUrl, getMessages, sendMessage } from '@/src/services/api/chat';
+import { formatDate, formatTime, toDate } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
+
+function dayKey(value) {
+    const date = toDate(value);
+    return date ? `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}` : 'unknown';
+}
+
+function dayLabel(value, now = new Date()) {
+    const date = toDate(value);
+    if (!date) {
+        return '';
+    }
+    const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const diff = Math.round((startOf(now) - startOf(date)) / 86400000);
+    return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : formatDate(date, now);
+}
+
+/** Oldest-first messages with a day separator before each new day, newest first for the inverted list. */
+function withDaySeparators(messages) {
+    const rows = [];
+    let lastDay = null;
+    for (const message of messages) {
+        const key = dayKey(message.createdAt);
+        if (key !== lastDay) {
+            rows.push({ type: 'day', id: `day-${key}`, label: dayLabel(message.createdAt) });
+            lastDay = key;
+        }
+        rows.push({ type: 'message', ...message });
+    }
+    return rows.reverse();
+}
 
 export function ChatScreen() {
     const { partnerId, partnerName } = useLocalSearchParams();
@@ -95,8 +126,10 @@ export function ChatScreen() {
     };
 
     const myId = authUser?.id;
+    const onBrandAlt = colors.onBrandAlt ?? '#04222B';
+    const canSend = Boolean(draft.trim()) && !isSending;
 
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top', 'left', 'right']}>
+    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -107,15 +140,22 @@ export function ChatScreen() {
             showBack
             icon="chatbubbles-outline"
             title={partnerName || 'Chat'}
-            subtitle="Messages stay between you and your coach."
+            subtitle={`Only you and ${partnerName || 'the other person'} can see these messages.`}
           />
           <FlatList
-            data={[...messages].reverse()}
+            data={withDaySeparators(messages)}
             inverted
             keyExtractor={(item) => item.id}
             contentContainerStyle={styles.list}
             showsVerticalScrollIndicator={false}
             renderItem={({ item }) => {
+                if (item.type === 'day') {
+                    return (
+                      <View style={styles.dayRow} accessibilityRole="header">
+                        <Text style={[styles.dayText, { color: colors.textSecondary, backgroundColor: colors.surfaceAlt }]}>{item.label}</Text>
+                      </View>
+                    );
+                }
                 const mine = item.senderId === myId;
                 return (
                   <View style={[styles.bubbleRow, mine ? styles.mineRow : styles.theirsRow]}>
@@ -127,11 +167,11 @@ export function ChatScreen() {
                           : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
                       ]}
                     >
-                      <Text style={[styles.bubbleText, { color: mine ? '#04222B' : colors.textPrimary }]}>
+                      <Text style={[styles.bubbleText, { color: mine ? onBrandAlt : colors.textPrimary }]}>
                         {item.body}
                       </Text>
-                      <Text style={[styles.bubbleTime, { color: mine ? '#04222B99' : colors.textSecondary }]}>
-                        {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      <Text style={[styles.bubbleTime, { color: mine ? onBrandAlt : colors.textSecondary }]}>
+                        {formatTime(item.createdAt)}
                       </Text>
                     </View>
                   </View>
@@ -152,16 +192,20 @@ export function ChatScreen() {
               placeholderTextColor={colors.textSecondary}
               multiline
               maxLength={2000}
+              accessibilityLabel={`Message to ${partnerName || 'your chat partner'}`}
             />
             <Pressable
               onPress={submit}
-              disabled={!draft.trim() || isSending}
+              disabled={!canSend}
+              accessibilityRole="button"
+              accessibilityLabel="Send message"
+              accessibilityState={{ disabled: !canSend }}
               style={[
                 styles.sendButton,
-                { backgroundColor: draft.trim() && !isSending ? colors.brandAlt : colors.surfaceAlt },
+                { backgroundColor: canSend ? colors.brandAlt : colors.surfaceAlt },
               ]}
             >
-              <Ionicons name="send" size={18} color={draft.trim() && !isSending ? '#04222B' : colors.textSecondary} />
+              <Ionicons name="send" size={20} color={canSend ? onBrandAlt : colors.textSecondary} />
             </Pressable>
           </View>
         </View>
@@ -185,7 +229,7 @@ const styles = StyleSheet.create({
         gap: 3,
     },
     bubbleText: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
-    bubbleTime: { fontSize: 10, fontWeight: '700', alignSelf: 'flex-end' },
+    bubbleTime: { fontSize: 11, fontWeight: '700', alignSelf: 'flex-end' },
     empty: { textAlign: 'center', transform: [{ scaleY: -1 }], paddingVertical: 30 },
     inputRow: {
         flexDirection: 'row',
@@ -196,11 +240,13 @@ const styles = StyleSheet.create({
         paddingHorizontal: 12,
         paddingVertical: 8,
     },
-    input: { flex: 1, fontSize: 15, maxHeight: 110, paddingTop: 6 },
+    input: { flex: 1, fontSize: 15, maxHeight: 110, minHeight: 44, paddingTop: 10 },
+    dayRow: { alignItems: 'center', paddingVertical: 6 },
+    dayText: { fontSize: 12, fontWeight: '800', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 10, overflow: 'hidden' },
     sendButton: {
-        width: 38,
-        height: 38,
-        borderRadius: 19,
+        width: 44,
+        height: 44,
+        borderRadius: 22,
         alignItems: 'center',
         justifyContent: 'center',
     },

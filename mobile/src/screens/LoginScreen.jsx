@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Link, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '../components/Card';
+import { FormErrorSummary, FormNotice } from '../components/FormNotice';
 import { Input } from '../components/Input';
 import { PrimaryButton } from '../components/PrimaryButton';
-import { validateLoginFields } from '../services/validation/auth-form';
+import { describeFieldErrors, getLoginErrors, withoutFieldError } from '../services/validation/auth-form';
 import { useAppState } from '../state/app-state';
 import { getThemeColors } from '../theme/colors';
 
@@ -23,16 +24,19 @@ export function LoginScreen() {
     const justReset = params?.reset === '1';
     const [email, setEmail] = useState(params?.email ? String(params.email) : '');
     const [password, setPassword] = useState('');
-    const [formError, setFormError] = useState(null);
-    const clearFormError = () => {
-        setFormError(null);
-        clearError();
+    const [fieldErrors, setFieldErrors] = useState({});
+    const editField = (field, setter) => (value) => {
+        setter(value);
+        setFieldErrors((current) => withoutFieldError(current, field));
+        if (latestError) {
+            clearError();
+        }
     };
     const handleLogin = async () => {
-        clearFormError();
-        const validationError = validateLoginFields({ email, password });
-        if (validationError) {
-            setFormError(validationError);
+        clearError();
+        const errors = getLoginErrors({ email, password });
+        setFieldErrors(errors);
+        if (Object.keys(errors).length > 0) {
             return;
         }
         const user = await login({ email: email.trim(), password });
@@ -49,7 +53,7 @@ export function LoginScreen() {
           <View style={[styles.iconMark, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Ionicons name="lock-closed-outline" size={30} color={colors.brandAlt} />
           </View>
-          <Text style={[styles.title, { color: colors.textPrimary }]}>Welcome back</Text>
+          <Text accessibilityRole="header" style={[styles.title, { color: colors.textPrimary }]}>Welcome back</Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Sign in to continue training.</Text>
         </View>
 
@@ -61,11 +65,8 @@ export function LoginScreen() {
             placeholder="you@example.com"
             keyboardType="email-address"
             textContentType="emailAddress"
-            onChangeText={(value) => {
-                setEmail(value);
-                if (formError || latestError)
-                    clearFormError();
-            }}
+            onChangeText={editField('email', setEmail)}
+            error={fieldErrors.email}
           />
           <Input
             icon="key-outline"
@@ -74,46 +75,40 @@ export function LoginScreen() {
             placeholder="Password"
             secureTextEntry
             textContentType="password"
-            onChangeText={(value) => {
-                setPassword(value);
-                if (formError || latestError)
-                    clearFormError();
-            }}
+            onChangeText={editField('password', setPassword)}
+            error={fieldErrors.password}
           />
 
           <Pressable
             accessibilityRole="link"
             onPress={() => router.push({ pathname: '/(auth)/forgot-password', params: { email: email.trim() } })}
-            hitSlop={8}
+            accessibilityLabel="Forgot password?"
             style={styles.forgotLink}
           >
             <Text style={[styles.link, { color: colors.brandAlt }]}>Forgot password?</Text>
           </Pressable>
 
-          {justReset && !formError && !latestError ? (
-            <View style={[styles.errorBox, { backgroundColor: `${colors.success}18`, borderColor: `${colors.success}55` }]}>
-              <Ionicons name="checkmark-circle-outline" size={18} color={colors.success} />
-              <Text style={[styles.error, { color: colors.success }]}>Password changed. Sign in with your new password.</Text>
-            </View>
+          {justReset && !latestError ? (
+            <FormNotice tone="success" message="Password changed. Sign in with your new password." />
           ) : null}
 
-          {formError || latestError ? (
-            <View style={[styles.errorBox, { backgroundColor: `${colors.danger}18`, borderColor: `${colors.danger}55` }]}>
-              <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
-              <Text style={[styles.error, { color: colors.danger }]}>{formError || latestError}</Text>
-            </View>
-          ) : null}
+          <FormNotice message={latestError} />
+
+          <FormErrorSummary message={describeFieldErrors(fieldErrors)} />
 
           <PrimaryButton
             icon="log-in-outline"
             title={isBusy ? 'Signing in...' : 'Sign in'}
             onPress={handleLogin}
-            disabled={isBusy}
+            busy={isBusy}
             accessibilityLabel="Sign in"
           />
 
           {__DEV__ && Platform.OS === 'web' ? (
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dev sign in"
+              aria-disabled={isBusy}
               style={({ pressed }) => [
                 styles.devButton,
                 { borderColor: colors.border, backgroundColor: colors.surfaceAlt, opacity: pressed ? 0.82 : 1 },
@@ -130,15 +125,23 @@ export function LoginScreen() {
                 router.replace('/(app)/(tabs)');
               }}
             >
-              <Ionicons name="construct-outline" size={16} color={colors.textSecondary} />
+              <Ionicons name="construct-outline" size={16} color={colors.textSecondary} aria-hidden />
               <Text style={[styles.devButtonText, { color: colors.textSecondary }]}>Dev sign in</Text>
             </Pressable>
           ) : null}
         </Card>
 
-        <Text style={[styles.caption, { color: colors.textSecondary }]}>
-          New here? <Link href="/(auth)/register" style={[styles.link, { color: colors.brandAlt }]}>Create account</Link>
-        </Text>
+        <View style={styles.captionRow}>
+          <Text style={[styles.caption, { color: colors.textSecondary }]}>New here?</Text>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="Create account"
+            onPress={() => router.push('/(auth)/register')}
+            style={styles.textLink}
+          >
+            <Text style={[styles.link, { color: colors.brandAlt }]}>Create account</Text>
+          </Pressable>
+        </View>
       </ScrollView>
     </SafeAreaView>);
 }
@@ -158,18 +161,12 @@ const styles = StyleSheet.create({
     title: { fontSize: 33, lineHeight: 38, fontWeight: '900' },
     subtitle: { fontSize: 16 },
     formCard: { gap: 14 },
-    caption: { textAlign: 'center', marginTop: 2, fontWeight: '700' },
+    captionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
+    caption: { textAlign: 'center', fontWeight: '700' },
     link: { fontWeight: '900' },
-    forgotLink: { alignSelf: 'flex-end', marginTop: -4 },
-    errorBox: {
-        borderWidth: 1,
-        borderRadius: 8,
-        padding: 10,
-        flexDirection: 'row',
-        gap: 8,
-        alignItems: 'center',
-    },
-    error: { flex: 1, fontSize: 13, fontWeight: '700', lineHeight: 18 },
+    // 44 px tall so the link is easy to tap (WCAG 2.5.8).
+    textLink: { minHeight: 44, minWidth: 44, justifyContent: 'center', paddingHorizontal: 4 },
+    forgotLink: { alignSelf: 'flex-end', minHeight: 44, minWidth: 44, justifyContent: 'center', paddingHorizontal: 4, marginVertical: -6 },
     devButton: {
         minHeight: 44,
         paddingVertical: 10,

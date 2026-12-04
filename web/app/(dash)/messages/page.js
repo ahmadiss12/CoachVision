@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, buildWsUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { formatDateTime } from '@/lib/format';
+import { ErrorBox } from '@/components/ErrorBox';
 
 export default function MessagesPage() {
   const { user } = useAuth();
@@ -94,7 +96,7 @@ export default function MessagesPage() {
     <>
       <h1 className="page-title">Messages</h1>
       <p className="page-subtitle">Chat with your linked clients — delivered instantly.</p>
-      {error ? <div className="error-box">{error}</div> : null}
+      {error ? <ErrorBox>{error}</ErrorBox> : null}
 
       <div className={`messages-grid ${activePartner ? 'has-active' : ''}`}>
         <div className="card conversation-list" style={{ padding: 0, overflow: 'hidden' }}>
@@ -144,7 +146,13 @@ export default function MessagesPage() {
                 {activePartner.partnerName}
                 <span className="muted" style={{ fontWeight: 700 }}> · {activePartner.partnerRole}</span>
               </div>
-              <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div
+                className="inset-focus"
+                tabIndex={0}
+                role="region"
+                aria-label={`Messages with ${activePartner.partnerName}`}
+                style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}
+              >
                 {messages.map((message) => {
                   const mine = message.senderId === user?.id;
                   return (
@@ -162,8 +170,8 @@ export default function MessagesPage() {
                         }}
                       >
                         {message.body}
-                        <div style={{ fontSize: 10, opacity: 0.65, textAlign: 'right', marginTop: 3 }}>
-                          {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        <div style={{ fontSize: 11, color: mine ? '#04222b' : 'var(--text-dim)', textAlign: 'right', marginTop: 3 }}>
+                          {formatDateTime(message.createdAt)}
                         </div>
                       </div>
                     </div>

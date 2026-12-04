@@ -5,8 +5,10 @@ table, so a trainer can only ever read data for clients with an *active* link
 to them. Clients accept invites; they never appear in a roster without one.
 """
 
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -44,6 +46,95 @@ router = APIRouter()
 
 _now = lambda: datetime.now(timezone.utc)  # noqa: E731
 
+# Invite codes are short enough to read out or type: 8 characters with no
+# look-alikes (no 0/O, 1/I/L), stored and shown as "XXXX-XXXX".
+INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+INVITE_CODE_LENGTH = 8
+_CODE_SEPARATORS = re.compile(r"[\s\-\u2010-\u2015\u2212]+")
+
+INVITE_NOT_FOUND = "That code doesn't match any invite. Check it with your coach and try again."
+INVITE_EXPIRED = "This code has expired. Ask your coach for a new one."
+INVITE_REVOKED = "Your coach cancelled this code. Ask them for a new one."
+INVITE_USED = "This code has already been used. Ask your coach for a new one."
+
+
+def generate_invite_code() -> str:
+    raw = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(INVITE_CODE_LENGTH))
+    return f"{raw[:4]}-{raw[4:]}"
+
+
+def normalize_invite_code(typed: str) -> str | None:
+    """"k7qf 4mz2" -> "K7QF-4MZ2". None when it can't be a short code."""
+    compact = _CODE_SEPARATORS.sub("", typed or "").upper()
+    if len(compact) != INVITE_CODE_LENGTH or any(ch not in INVITE_ALPHABET for ch in compact):
+        return None
+    return f"{compact[:4]}-{compact[4:]}"
+
+
+def _new_unique_code(db: DbSession) -> str:
+    for _ in range(20):
+        code = generate_invite_code()
+        if db.scalar(select(ClientInvite.id).where(ClientInvite.token == code)) is None:
+            return code
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Could not make a new code just now. Please try again.",
+    )
+
+
+def _find_invite(db: DbSession, typed: str) -> ClientInvite | None:
+    # Older long tokens are matched exactly as typed; new codes loosely.
+    exact = (typed or "").strip()
+    invite = db.scalar(select(ClientInvite).where(ClientInvite.token == exact)) if exact else None
+    if invite is not None:
+        return invite
+    code = normalize_invite_code(typed)
+    if code is None:
+        return None
+    return db.scalar(select(ClientInvite).where(ClientInvite.token == code))
+
+
+def _round_half_up(value: float) -> int:
+    return int(Decimal(str(value)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def client_activity(db: DbSession, client_ids: list[UUID]) -> dict[UUID, dict]:
+    """lastWorkoutAt, workoutsLast7Days and avgFormScore7d per client.
+
+    Counts completed workouts only. The average uses scored workouts (score
+    above 0) from the last 7 days, rounded half up; None when there are none.
+    """
+    out = {
+        cid: {"last_workout_at": None, "workouts_last_7_days": 0, "avg_form_score_7d": None}
+        for cid in client_ids
+    }
+    if not client_ids:
+        return out
+    since = _now() - timedelta(days=7)
+    scores: dict[UUID, list[float]] = {cid: [] for cid in client_ids}
+    rows = db.execute(
+        select(Session.user_id, Session.ended_at, Session.created_at, Session.avg_form_score).where(
+            Session.user_id.in_(client_ids), Session.status == "completed"
+        )
+    ).all()
+    for user_id, ended_at, created_at, score in rows:
+        when = ended_at or created_at
+        if when is None:
+            continue
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        entry = out[user_id]
+        if entry["last_workout_at"] is None or when > entry["last_workout_at"]:
+            entry["last_workout_at"] = when
+        if when >= since:
+            entry["workouts_last_7_days"] += 1
+            if score is not None and float(score) > 0:
+                scores[user_id].append(float(score))
+    for cid, values in scores.items():
+        if values:
+            out[cid]["avg_form_score_7d"] = _round_half_up(sum(values) / len(values))
+    return out
+
 
 def _client_limit_message(limit: int | None) -> str:
     return f"Your plan allows {limit} active clients. Upgrade to add more."
@@ -74,7 +165,7 @@ def create_invite(
 
     invite = ClientInvite(
         trainer_id=trainer.id,
-        token=secrets.token_urlsafe(16),
+        token=_new_unique_code(db),
         email=payload.email.lower().strip() if payload.email else None,
         expires_at=_now() + timedelta(days=payload.expires_in_days),
     )
@@ -123,9 +214,15 @@ def accept_invite(
     db: DbSession = Depends(get_db),
     client: User = Depends(require_role("client")),
 ) -> InviteAcceptResponse:
-    invite = db.scalar(select(ClientInvite).where(ClientInvite.token == payload.token))
-    if not invite or invite.status != "pending":
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invalid invite code")
+    invite = _find_invite(db, payload.token)
+    if invite is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND)
+    if invite.status == "accepted":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_USED)
+    if invite.status == "revoked":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_REVOKED)
+    if invite.status == "expired":
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail=INVITE_EXPIRED)
 
     expires_at = invite.expires_at
     if expires_at.tzinfo is None:
@@ -133,12 +230,12 @@ def accept_invite(
     if expires_at < _now():
         invite.status = "expired"
         db.commit()
-        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Invite has expired")
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail=INVITE_EXPIRED)
 
     if invite.email and invite.email != client.email:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="This invite was issued for a different email address",
+            detail="This code was made for a different email address. Ask your coach to check it.",
         )
 
     link = db.scalar(
@@ -226,6 +323,7 @@ def list_clients(
         )
         .order_by(TrainerClient.created_at.desc())
     ).all()
+    activity = client_activity(db, [link.client_id for link, _ in rows])
     return [
         TrainerClientResponse(
             client_id=link.client_id,
@@ -233,6 +331,7 @@ def list_clients(
             email=user.email,
             status=link.status,
             linked_at=link.created_at,
+            **activity[link.client_id],
         )
         for link, user in rows
     ]

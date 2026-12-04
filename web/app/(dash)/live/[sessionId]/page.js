@@ -1,11 +1,13 @@
 'use client';
 
-import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import { useParams, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { PlanNotice } from '@/components/PlanNotice';
 import { buildWsUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { planForFeature } from '@/lib/plans';
+import { ErrorBox } from '@/components/ErrorBox';
 
 const FORM_TONES = {
   Correct: 'var(--success)',
@@ -20,7 +22,6 @@ function formatClock(totalSeconds) {
 export default function LiveSessionPage() {
   const { sessionId } = useParams();
   const searchParams = useSearchParams();
-  const router = useRouter();
   const { entitlements } = useAuth();
   const clientName = searchParams.get('client') || 'Client';
   const exerciseHint = searchParams.get('exercise') || '';
@@ -118,7 +119,14 @@ export default function LiveSessionPage() {
       </div>
 
       {status === 'error' ? (
-        <div className="error-box">{errorText}</div>
+        <>
+          <ErrorBox>{errorText}</ErrorBox>
+          <p style={{ marginBottom: 14 }}>
+            <Link href="/clients" style={{ color: 'var(--brand)', fontWeight: 800, textDecoration: 'underline' }}>
+              Back to clients
+            </Link>
+          </p>
+        </>
       ) : null}
 
       {status === 'locked' ? (
@@ -131,12 +139,9 @@ export default function LiveSessionPage() {
         <div className="card" style={{ marginBottom: 14 }}>
           <p>
             The workout has ended.{' '}
-            <a
-              style={{ color: 'var(--brand)', fontWeight: 800, cursor: 'pointer' }}
-              onClick={() => router.push('/clients')}
-            >
-              Back to clients →
-            </a>{' '}
+            <Link href="/clients" style={{ color: 'var(--brand)', fontWeight: 800, textDecoration: 'underline' }}>
+              Back to clients
+            </Link>{' '}
             <span className="muted">The full session breakdown will appear on the client page.</span>
           </p>
         </div>

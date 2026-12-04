@@ -373,6 +373,29 @@ class TrainerSponsoredExerciseTest(_PlanLimitsCase):
         exercise = allowed.json()["days"][0]["exercises"][0]
         self.assertIsNone(exercise["externalLoadKg"])
 
+    def test_editing_a_program_follows_the_plan_but_not_the_program_limit(self) -> None:
+        trainer = Account("trainer")
+        created = client.post("/v1/trainer/programs", json=_program_body("squat"), headers=trainer.headers)
+        self.assertEqual(created.status_code, 201, created.text)
+        program_id = created.json()["id"]
+
+        # At the one-program limit, editing the existing program still works,
+        # and load is dropped without weighted training.
+        edited = client.put(
+            f"/v1/trainer/programs/{program_id}",
+            json=_program_body("squat", load=40),
+            headers=trainer.headers,
+        )
+        self.assertEqual(edited.status_code, 200, edited.text)
+        self.assertIsNone(edited.json()["days"][0]["exercises"][0]["externalLoadKg"])
+
+        locked = client.put(
+            f"/v1/trainer/programs/{program_id}",
+            json=_program_body("deadlift"),
+            headers=trainer.headers,
+        )
+        self.assertEqual(locked.status_code, 402, locked.text)
+
 
 class HistoryAndReviewLimitsTest(_PlanLimitsCase):
     def test_free_history_is_the_last_14_days(self) -> None:

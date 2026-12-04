@@ -1,9 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { PlanNotice } from '@/components/PlanNotice';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { ErrorBox } from '@/components/ErrorBox';
+import { PlanNotice } from '@/components/PlanNotice';
+import { EXERCISE_CATALOG, exerciseLabel, exerciseMeta, isHold } from '@/lib/exercises';
+import { formatDuration, plural } from '@/lib/format';
 import {
   canUseExercise,
   hasFeature,
@@ -13,20 +16,30 @@ import {
   planLabel,
 } from '@/lib/plans';
 
-const EXERCISE_CATALOG = [
-  { id: 'squat', label: 'Squat', load: true },
-  { id: 'pushup', label: 'Push-up' },
-  { id: 'lunge', label: 'Lunge', load: true },
-  { id: 'deadlift', label: 'Deadlift', load: true },
-  { id: 'bicep_curl', label: 'Bicep curl', load: true },
-  { id: 'shoulder_press', label: 'Shoulder press', load: true },
-  { id: 'situp', label: 'Sit-up' },
-  { id: 'jumping_jack', label: 'Jumping jack' },
-  { id: 'high_knees', label: 'High knees' },
-  { id: 'mountain_climber', label: 'Mountain climber' },
-  { id: 'plank', label: 'Plank (sec)', hold: true },
-  { id: 'wall_sit', label: 'Wall sit (sec)', hold: true },
-];
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const MAX_WEEKS = 4;
+
+// dayIndex 1 = Monday of week 1 ... 7 = Sunday, 8 = Monday of week 2, up to weeks * 7.
+const weekOf = (dayIndex) => Math.ceil(dayIndex / 7);
+const weekdayOf = (dayIndex) => (dayIndex - 1) % 7;
+
+/** "Monday" in a 1-week program, "Week 2 · Monday" otherwise. */
+function dayLabel(dayIndex, weeks) {
+  const weekday = WEEKDAYS[weekdayOf(dayIndex)];
+  return weeks > 1 ? `Week ${weekOf(dayIndex)} · ${weekday}` : weekday;
+}
+
+/** "Monday, Tuesday and Week 2 · Friday". */
+function listOf(items) {
+  if (items.length <= 1) return items.join('');
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+function targetText(exercise) {
+  const amount = isHold(exercise.exerciseId) ? formatDuration(exercise.targetReps) : exercise.targetReps;
+  return `${exercise.targetSets}×${amount}`;
+}
 
 export default function ProgramsPage() {
   const { entitlements } = useAuth();
@@ -35,7 +48,9 @@ export default function ProgramsPage() {
   const [isLoaded, setIsLoaded] = useState(false);
   const [clients, setClients] = useState([]);
   const [error, setError] = useState(null);
-  const [showBuilder, setShowBuilder] = useState(false);
+  const [status, setStatus] = useState('');
+  // null: closed, 'new': creating, or the program being edited.
+  const [builderFor, setBuilderFor] = useState(null);
   const [assigningProgram, setAssigningProgram] = useState(null);
 
   const refresh = useCallback(() => {
@@ -44,7 +59,7 @@ export default function ProgramsPage() {
         setPrograms(rows);
         setIsLoaded(true);
       })
-      .catch((err) => setError(err?.message || 'Failed to load programs.'));
+      .catch((err) => setError(err?.message || "Couldn't load your programs."));
     api('/trainer/clients')
       .then(setClients)
       .catch(() => setClients([]));
@@ -54,17 +69,27 @@ export default function ProgramsPage() {
     refresh();
   }, [refresh]);
 
-  // Only once the list has loaded, so the button does not flash away.
+  // Only once the list has loaded, so the button does not flash away. Editing
+  // an existing program never counts against the limit.
   const atProgramLimit = maxPrograms != null && isLoaded && programs.length >= maxPrograms;
 
   const remove = async (program) => {
     if (!window.confirm(`Delete "${program.name}"? Clients assigned to it will lose their plan.`)) return;
+    setError(null);
     try {
       await api(`/trainer/programs/${program.id}`, { method: 'DELETE' });
+      setStatus(`Deleted "${program.name}".`);
       refresh();
     } catch (err) {
-      setError(err?.message || 'Delete failed.');
+      setError(err?.message || "Couldn't delete the program.");
     }
+  };
+
+  const openBuilder = (target) => {
+    setStatus('');
+    setError(null);
+    setAssigningProgram(null);
+    setBuilderFor(target);
   };
 
   return (
@@ -75,28 +100,36 @@ export default function ProgramsPage() {
           <p className="page-subtitle">Build training plans and assign them to clients.</p>
         </div>
         <button
+          type="button"
           className="btn"
-          onClick={() => setShowBuilder((v) => !v)}
-          disabled={atProgramLimit && !showBuilder}
+          aria-expanded={builderFor === 'new'}
+          onClick={() => openBuilder(builderFor === 'new' ? null : 'new')}
+          disabled={atProgramLimit && builderFor !== 'new'}
         >
-          {showBuilder ? 'Close builder' : '+ New program'}
+          {builderFor === 'new' ? 'Close builder' : '+ New program'}
         </button>
       </div>
-      {error ? <div className="error-box">{error}</div> : null}
-      {atProgramLimit && !showBuilder ? (
+      {error ? <ErrorBox>{error}</ErrorBox> : null}
+      <p className="status-line" role="status">
+        {status}
+      </p>
+      {atProgramLimit && builderFor !== 'new' ? (
         <PlanNotice
           plan={planForHigherLimit(entitlements, 'maxPrograms')}
-          title={`Your plan includes ${maxPrograms} ${maxPrograms === 1 ? 'program' : 'programs'}`}
+          title={`Your plan includes ${plural(maxPrograms, 'program')}`}
         >
-          Your existing programs stay. Upgrade to build more.
+          Your existing programs stay and you can still edit them. Upgrade to build more.
         </PlanNotice>
       ) : null}
 
-      {showBuilder ? (
+      {builderFor === 'new' ? (
         <ProgramBuilder
+          key="new"
           entitlements={entitlements}
-          onSaved={() => {
-            setShowBuilder(false);
+          onCancel={() => setBuilderFor(null)}
+          onSaved={(saved) => {
+            setBuilderFor(null);
+            setStatus(`Created "${saved.name}".`);
             refresh();
           }}
         />
@@ -105,80 +138,102 @@ export default function ProgramsPage() {
       <div className="grid" style={{ marginTop: 14 }}>
         {programs.length === 0 ? (
           <div className="card">
-            <p className="empty">No programs yet — create your first one.</p>
+            <p className="empty">No programs yet. Create your first one.</p>
           </div>
         ) : (
-          programs.map((program) => (
-            <div key={program.id} className="card">
-              <div className="row between">
-                <div>
-                  <div className="section-title" style={{ marginBottom: 2 }}>
-                    {program.name}
-                  </div>
-                  <span className="muted">
-                    {program.weeks} week{program.weeks > 1 ? 's' : ''} · {program.days.length} training day
-                    {program.days.length === 1 ? '' : 's'} ·{' '}
-                    {program.days.reduce((sum, d) => sum + d.exercises.length, 0)} exercises
-                  </span>
-                </div>
-                <div className="row">
-                  <button
-                    className="btn secondary small"
-                    onClick={() => setAssigningProgram(assigningProgram === program.id ? null : program.id)}
-                  >
-                    Assign
-                  </button>
-                  <button className="btn danger small" onClick={() => remove(program)}>
-                    Delete
-                  </button>
-                </div>
-              </div>
-
-              <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
-                {program.days.map((day) => (
-                  <span key={day.id} className="badge dim">
-                    Day {day.dayIndex}:{' '}
-                    {day.exercises
-                      .map((e) => `${String(e.exerciseId).replace(/_/g, ' ')} ${e.targetSets}×${e.targetReps}`)
-                      .join(', ')}
-                  </span>
-                ))}
-              </div>
-
-              {assigningProgram === program.id ? (
-                <AssignPicker
-                  program={program}
-                  clients={clients}
-                  onDone={() => {
-                    setAssigningProgram(null);
-                    refresh();
-                  }}
-                />
-              ) : null}
-            </div>
-          ))
+          programs.map((program) =>
+            builderFor && builderFor !== 'new' && builderFor.id === program.id ? (
+              <ProgramBuilder
+                key={`edit-${program.id}`}
+                program={program}
+                entitlements={entitlements}
+                onCancel={() => setBuilderFor(null)}
+                onSaved={(saved) => {
+                  setBuilderFor(null);
+                  setStatus(`Saved changes to "${saved.name}".`);
+                  refresh();
+                }}
+              />
+            ) : (
+              <ProgramCard
+                key={program.id}
+                program={program}
+                clients={clients}
+                isAssigning={assigningProgram === program.id}
+                onEdit={() => openBuilder(program)}
+                onDelete={() => remove(program)}
+                onToggleAssign={() => setAssigningProgram(assigningProgram === program.id ? null : program.id)}
+                onAssigned={(client) => {
+                  setAssigningProgram(null);
+                  setStatus(`Assigned "${program.name}" to ${client.displayName}. The plan starts on the Monday of this week.`);
+                  refresh();
+                }}
+              />
+            ),
+          )
         )}
       </div>
     </>
   );
 }
 
-function AssignPicker({ program, clients, onDone }) {
+function ProgramCard({ program, clients, isAssigning, onEdit, onDelete, onToggleAssign, onAssigned }) {
+  const days = [...program.days].sort((a, b) => a.dayIndex - b.dayIndex);
+  const exerciseCount = days.reduce((sum, d) => sum + d.exercises.length, 0);
+  return (
+    <div className="card">
+      <div className="row between">
+        <div>
+          <h2 className="section-title" style={{ marginBottom: 2 }}>
+            {program.name}
+          </h2>
+          <span className="muted">
+            {plural(program.weeks, 'week')} · {plural(days.length, 'training day')} · {plural(exerciseCount, 'exercise')}
+          </span>
+        </div>
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <button type="button" className="btn secondary small" aria-expanded={isAssigning} onClick={onToggleAssign}>
+            Assign
+          </button>
+          <button type="button" className="btn secondary small" onClick={onEdit}>
+            Edit
+          </button>
+          <button type="button" className="btn danger small" onClick={onDelete}>
+            Delete
+          </button>
+        </div>
+      </div>
+
+      <ul className="day-list">
+        {days.map((day) => (
+          <li key={day.id ?? day.dayIndex}>
+            <b>{dayLabel(day.dayIndex, program.weeks)}:</b>{' '}
+            {day.exercises.map((e) => `${exerciseLabel(e.exerciseId)} ${targetText(e)}`).join(', ')}
+          </li>
+        ))}
+      </ul>
+
+      {isAssigning ? <AssignPicker program={program} clients={clients} onAssigned={onAssigned} /> : null}
+    </div>
+  );
+}
+
+function AssignPicker({ program, clients, onAssigned }) {
   const [busyId, setBusyId] = useState(null);
-  const [message, setMessage] = useState(null);
+  const [error, setError] = useState(null);
 
   const assign = async (client) => {
     setBusyId(client.clientId);
-    setMessage(null);
+    setError(null);
     try {
+      // No startDate: the plan starts on the Monday of the client's current week.
       await api(`/trainer/programs/${program.id}/assign`, {
         method: 'POST',
         body: { clientId: client.clientId },
       });
-      setMessage(`Assigned to ${client.displayName} — starts today.`);
-      setTimeout(onDone, 1200);
+      onAssigned(client);
     } catch (err) {
-      setMessage(err?.message || 'Assign failed.');
+      setError(err?.message || "Couldn't assign the program.");
     } finally {
       setBusyId(null);
     }
@@ -186,222 +241,344 @@ function AssignPicker({ program, clients, onDone }) {
 
   return (
     <div style={{ marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-      {message ? <p className="muted" style={{ marginBottom: 8 }}>{message}</p> : null}
+      {error ? <ErrorBox>{error}</ErrorBox> : null}
       {clients.length === 0 ? (
-        <p className="muted">No active clients — invite one first.</p>
+        <p className="muted">No active clients yet. Invite one first.</p>
       ) : (
-        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-          {clients.map((client) => (
-            <button
-              key={client.clientId}
-              className="btn secondary small"
-              disabled={busyId !== null}
-              onClick={() => assign(client)}
-              style={{ textTransform: 'capitalize' }}
-            >
-              {busyId === client.clientId ? 'Assigning…' : `→ ${client.displayName}`}
-            </button>
-          ))}
-        </div>
+        <>
+          <p className="muted" style={{ marginBottom: 8 }}>
+            Assign to a client. The plan starts on the Monday of this week.
+          </p>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+            {clients.map((client) => (
+              <button
+                type="button"
+                key={client.clientId}
+                className="btn secondary small"
+                disabled={busyId !== null}
+                onClick={() => assign(client)}
+                style={{ textTransform: 'capitalize' }}
+              >
+                {busyId === client.clientId ? 'Assigning…' : client.displayName}
+              </button>
+            ))}
+          </div>
+        </>
       )}
     </div>
   );
 }
 
-function ProgramBuilder({ entitlements, onSaved }) {
+/** Builder state from a saved program, keeping the notes the builder does not show. */
+function daysFromProgram(program) {
+  return [...program.days]
+    .sort((a, b) => a.dayIndex - b.dayIndex)
+    .map((day) => ({
+      dayIndex: day.dayIndex,
+      notes: day.notes ?? null,
+      exercises: [...day.exercises]
+        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+        .map((e) => ({
+          exerciseId: e.exerciseId,
+          targetSets: e.targetSets,
+          targetReps: e.targetReps,
+          restSeconds: e.restSeconds,
+          externalLoadKg: e.externalLoadKg ?? 0,
+          notes: e.notes ?? null,
+        })),
+    }));
+}
+
+function ProgramBuilder({ program = null, entitlements, onSaved, onCancel }) {
+  const isEdit = Boolean(program);
   // A program can only prescribe what the trainer's own plan covers.
   const canPrescribeLoad = hasFeature(entitlements, 'weighted_training');
   const [planError, setPlanError] = useState(null);
-  const [name, setName] = useState('');
-  const [weeks, setWeeks] = useState(1);
-  const [days, setDays] = useState([{ dayIndex: 1, exercises: [] }]);
+  const [name, setName] = useState(program?.name ?? '');
+  const [weeks, setWeeks] = useState(program?.weeks ?? 1);
+  const [days, setDays] = useState(() => (program ? daysFromProgram(program) : [{ dayIndex: 1, notes: null, exercises: [] }]));
   const [error, setError] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
+  const nameRef = useRef(null);
+  const idPrefix = isEdit ? `edit-${program.id}` : 'new';
 
-  const addDay = () => {
-    const used = new Set(days.map((d) => d.dayIndex));
-    let next = 1;
-    while (used.has(next) && next <= weeks * 7) next += 1;
-    if (next > weeks * 7) {
-      setError(`A ${weeks}-week cycle has at most ${weeks * 7} days.`);
-      return;
+  useEffect(() => {
+    nameRef.current?.focus();
+  }, []);
+
+  const sortedDays = [...days].sort((a, b) => a.dayIndex - b.dayIndex);
+
+  const toggleDay = (dayIndex) => {
+    const existing = days.find((d) => d.dayIndex === dayIndex);
+    if (existing) {
+      if (
+        existing.exercises.length > 0 &&
+        !window.confirm(`Turn off ${dayLabel(dayIndex, weeks)}? Its ${plural(existing.exercises.length, 'exercise')} will be removed.`)
+      ) {
+        return;
+      }
+      setDays((prev) => prev.filter((d) => d.dayIndex !== dayIndex));
+    } else {
+      setDays((prev) => [...prev, { dayIndex, notes: null, exercises: [] }]);
     }
-    setDays((prev) => [...prev, { dayIndex: next, exercises: [] }]);
+  };
+
+  const changeWeeks = (nextWeeks) => {
+    const dropped = days.filter((d) => d.dayIndex > nextWeeks * 7);
+    if (dropped.length) {
+      const names = listOf(dropped.sort((a, b) => a.dayIndex - b.dayIndex).map((d) => dayLabel(d.dayIndex, weeks)));
+      const ok = window.confirm(
+        `A ${plural(nextWeeks, 'week')} program has no room for ${names}. Remove ${dropped.length === 1 ? 'that day' : 'those days'}?`,
+      );
+      if (!ok) return;
+      setDays((prev) => prev.filter((d) => d.dayIndex <= nextWeeks * 7));
+    }
+    setWeeks(nextWeeks);
+  };
+
+  const updateDay = (dayIndex, update) => {
+    setDays((prev) => prev.map((d) => (d.dayIndex === dayIndex ? update(d) : d)));
   };
 
   const patchExercise = (dayIndex, position, patch) => {
-    setDays((prev) =>
-      prev.map((d) =>
-        d.dayIndex === dayIndex
-          ? { ...d, exercises: d.exercises.map((e, i) => (i === position ? { ...e, ...patch } : e)) }
-          : d,
-      ),
-    );
+    updateDay(dayIndex, (d) => ({ ...d, exercises: d.exercises.map((e, i) => (i === position ? { ...e, ...patch } : e)) }));
   };
 
-  const save = async () => {
+  const save = async (event) => {
+    event.preventDefault();
     setError(null);
     setPlanError(null);
     if (!name.trim()) {
       setError('Give the program a name.');
+      nameRef.current?.focus();
       return;
     }
-    const trainingDays = days.filter((d) => d.exercises.length > 0);
-    if (!trainingDays.length) {
-      setError('Add at least one exercise to a day.');
+    if (!sortedDays.length) {
+      setError('Pick at least one training day.');
       return;
     }
+    const empty = sortedDays.filter((d) => d.exercises.length === 0);
+    if (empty.length) {
+      const names = listOf(empty.map((d) => dayLabel(d.dayIndex, weeks)));
+      setError(`Add an exercise to ${names}, or turn ${empty.length === 1 ? 'that day' : 'those days'} off.`);
+      return;
+    }
+    const body = {
+      name: name.trim(),
+      // The builder does not edit the description or notes; send them back unchanged.
+      description: program?.description ?? null,
+      weeks,
+      days: sortedDays.map((d) => ({
+        dayIndex: d.dayIndex,
+        notes: d.notes ?? null,
+        exercises: d.exercises.map((e) => ({
+          exerciseId: e.exerciseId,
+          targetSets: e.targetSets,
+          targetReps: e.targetReps,
+          restSeconds: e.restSeconds,
+          externalLoadKg:
+            canPrescribeLoad && e.externalLoadKg > 0 && exerciseMeta(e.exerciseId)?.load ? e.externalLoadKg : null,
+          notes: e.notes ?? null,
+        })),
+      })),
+    };
     setIsSaving(true);
     try {
-      await api('/trainer/programs', {
-        method: 'POST',
-        body: {
-          name: name.trim(),
-          weeks,
-          days: trainingDays.map((d) => ({
-            dayIndex: d.dayIndex,
-            exercises: d.exercises.map((e) => ({
-              exerciseId: e.exerciseId,
-              targetSets: e.targetSets,
-              targetReps: e.targetReps,
-              restSeconds: e.restSeconds,
-              externalLoadKg: canPrescribeLoad && e.externalLoadKg > 0 ? e.externalLoadKg : null,
-            })),
-          })),
-        },
-      });
-      onSaved();
+      const saved = isEdit
+        ? await api(`/trainer/programs/${program.id}`, { method: 'PUT', body })
+        : await api('/trainer/programs', { method: 'POST', body });
+      onSaved(saved || body);
     } catch (err) {
       if (isPlanRequired(err)) {
         setPlanError(err.message);
-        return;
+      } else {
+        setError(err?.message || "Couldn't save the program.");
       }
-      setError(err?.message || 'Save failed.');
-    } finally {
       setIsSaving(false);
     }
   };
 
   return (
-    <div className="card" style={{ marginTop: 14, display: 'grid', gap: 14 }}>
-      {error ? <div className="error-box" style={{ marginBottom: 0 }}>{error}</div> : null}
-      {planError ? <PlanNotice title="Not included in your plan">{planError}</PlanNotice> : null}
+    <form
+      className="card"
+      onSubmit={save}
+      aria-label={isEdit ? `Edit ${program.name}` : 'New program'}
+      style={{ marginTop: isEdit ? 0 : 14, display: 'grid', gap: 14 }}
+    >
+      <h2 className="section-title" style={{ marginBottom: 0 }}>
+        {isEdit ? `Edit ${program.name}` : 'New program'}
+      </h2>
+      {error ? <ErrorBox style={{ marginBottom: 0 }}>{error}</ErrorBox> : null}
+      {planError ? (
+        <div role="alert">
+          <PlanNotice title="Not included in your plan">{planError}</PlanNotice>
+        </div>
+      ) : null}
       <div className="grid cols-2">
         <div>
-          <label className="field">Program name</label>
-          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Beginner full body" />
+          <label className="field" htmlFor={`${idPrefix}-name`}>
+            Program name
+          </label>
+          <input
+            id={`${idPrefix}-name`}
+            ref={nameRef}
+            className="input"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Beginner full body"
+            maxLength={120}
+          />
         </div>
         <div>
-          <label className="field">Cycle length (weeks)</label>
-          <select className="select" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>
-            {[1, 2, 3, 4].map((w) => (
+          <label className="field" htmlFor={`${idPrefix}-weeks`}>
+            Cycle length
+          </label>
+          <select
+            id={`${idPrefix}-weeks`}
+            className="select"
+            value={weeks}
+            onChange={(e) => changeWeeks(Number(e.target.value))}
+          >
+            {Array.from({ length: MAX_WEEKS }, (_, i) => i + 1).map((w) => (
               <option key={w} value={w}>
-                {w} week{w > 1 ? 's' : ''}
+                {plural(w, 'week')}
               </option>
             ))}
           </select>
         </div>
       </div>
 
-      {days.map((day) => (
-        <div key={day.dayIndex} style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 14 }}>
-          <div className="row between" style={{ marginBottom: 10 }}>
-            <b>Day {day.dayIndex}</b>
-            <button
-              className="btn danger small"
-              onClick={() => setDays((prev) => prev.filter((d) => d.dayIndex !== day.dayIndex))}
-            >
-              Remove day
-            </button>
-          </div>
-
-          {day.exercises.map((exercise, position) => {
-            const meta = EXERCISE_CATALOG.find((e) => e.id === exercise.exerciseId);
-            return (
-              <div key={position} className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-                <span className="badge brand" style={{ minWidth: 110, justifyContent: 'center' }}>
-                  {meta?.label ?? exercise.exerciseId}
-                </span>
-                <NumberField label="sets" value={exercise.targetSets} min={1} max={10} onChange={(v) => patchExercise(day.dayIndex, position, { targetSets: v })} />
-                <NumberField label={meta?.hold ? 'sec' : 'reps'} value={exercise.targetReps} min={1} max={200} onChange={(v) => patchExercise(day.dayIndex, position, { targetReps: v })} />
-                <NumberField label="rest s" value={exercise.restSeconds} min={0} max={300} onChange={(v) => patchExercise(day.dayIndex, position, { restSeconds: v })} />
-                {meta?.load && canPrescribeLoad ? (
-                  <NumberField label="kg" value={exercise.externalLoadKg} min={0} max={200} onChange={(v) => patchExercise(day.dayIndex, position, { externalLoadKg: v })} />
-                ) : null}
-                <button
-                  className="btn danger small"
-                  onClick={() =>
-                    setDays((prev) =>
-                      prev.map((d) =>
-                        d.dayIndex === day.dayIndex
-                          ? { ...d, exercises: d.exercises.filter((_, i) => i !== position) }
-                          : d,
-                      ),
-                    )
-                  }
-                >
-                  ✕
-                </button>
-              </div>
-            );
-          })}
-
-          <select
-            className="select"
-            style={{ maxWidth: 260 }}
-            value=""
-            onChange={(e) => {
-              const exerciseId = e.target.value;
-              if (!exerciseId) return;
-              setDays((prev) =>
-                prev.map((d) =>
-                  d.dayIndex === day.dayIndex
-                    ? {
-                        ...d,
-                        exercises: [
-                          ...d.exercises,
-                          { exerciseId, targetSets: 3, targetReps: 10, restSeconds: 60, externalLoadKg: 0 },
-                        ],
-                      }
-                    : d,
-                ),
-              );
-            }}
+      <div style={{ display: 'grid', gap: 10 }}>
+        <span className="field" style={{ marginBottom: 0 }}>
+          Training days
+        </span>
+        {Array.from({ length: weeks }, (_, w) => w + 1).map((week) => (
+          <div
+            key={week}
+            role="group"
+            aria-label={weeks > 1 ? `Training days in week ${week}` : 'Training days'}
+            className="week-row"
           >
-            <option value="">+ Add exercise…</option>
-            {EXERCISE_CATALOG.map((entry) => {
-              const isLocked = !canUseExercise(entitlements, entry.id);
+            {weeks > 1 ? <span className="muted week-name">Week {week}</span> : null}
+            <div className="day-toggles">
+              {WEEKDAY_SHORT.map((short, i) => {
+                const dayIndex = (week - 1) * 7 + i + 1;
+                const on = days.some((d) => d.dayIndex === dayIndex);
+                return (
+                  <button
+                    type="button"
+                    key={dayIndex}
+                    className="day-toggle"
+                    aria-pressed={on}
+                    // The name keeps the visible "Mon" (label in name); the week comes from the group too.
+                    aria-label={weeks > 1 ? `Week ${week} · ${short}` : short}
+                    title={dayLabel(dayIndex, weeks)}
+                    onClick={() => toggleDay(dayIndex)}
+                  >
+                    {short}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {sortedDays.map((day) => {
+        const label = dayLabel(day.dayIndex, weeks);
+        return (
+          <fieldset key={day.dayIndex} className="day-box">
+            <legend>{label}</legend>
+            {day.exercises.length === 0 ? <p className="muted">No exercises yet.</p> : null}
+            {day.exercises.map((exercise, position) => {
+              const meta = exerciseMeta(exercise.exerciseId);
+              const exLabel = exerciseLabel(exercise.exerciseId);
               return (
-                <option key={entry.id} value={entry.id} disabled={isLocked}>
-                  {isLocked ? `🔒 ${entry.label} (${planLabel(planForExercise(entitlements, entry.id))})` : entry.label}
-                </option>
+                <div key={position} className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                  <span className="badge brand" style={{ minWidth: 110, justifyContent: 'center' }}>
+                    {exLabel}
+                  </span>
+                  <NumberField label="sets" a11yLabel={`${exLabel} sets`} value={exercise.targetSets} min={1} max={20} onChange={(v) => patchExercise(day.dayIndex, position, { targetSets: v })} />
+                  <NumberField label={meta?.hold ? 'sec' : 'reps'} a11yLabel={`${exLabel} ${meta?.hold ? 'seconds' : 'reps'}`} value={exercise.targetReps} min={1} max={500} onChange={(v) => patchExercise(day.dayIndex, position, { targetReps: v })} />
+                  <NumberField label="rest s" a11yLabel={`${exLabel} rest seconds`} value={exercise.restSeconds} min={0} max={600} onChange={(v) => patchExercise(day.dayIndex, position, { restSeconds: v })} />
+                  {meta?.load && canPrescribeLoad ? (
+                    <NumberField label="kg" a11yLabel={`${exLabel} added weight in kg`} value={exercise.externalLoadKg} min={0} max={300} onChange={(v) => patchExercise(day.dayIndex, position, { externalLoadKg: v })} />
+                  ) : null}
+                  <button
+                    type="button"
+                    className="btn danger small"
+                    aria-label={`Remove ${exLabel} from ${label}`}
+                    onClick={() =>
+                      updateDay(day.dayIndex, (d) => ({ ...d, exercises: d.exercises.filter((_, i) => i !== position) }))
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
               );
             })}
-          </select>
-        </div>
-      ))}
 
-      <div className="row">
-        <button className="btn secondary" onClick={addDay}>
-          + Add training day
+            <select
+              className="select"
+              style={{ maxWidth: 260 }}
+              aria-label={`Add an exercise to ${label}`}
+              value=""
+              onChange={(e) => {
+                const exerciseId = e.target.value;
+                if (!exerciseId) return;
+                updateDay(day.dayIndex, (d) => ({
+                  ...d,
+                  exercises: [
+                    ...d.exercises,
+                    {
+                      exerciseId,
+                      targetSets: 3,
+                      targetReps: isHold(exerciseId) ? 30 : 10,
+                      restSeconds: 60,
+                      externalLoadKg: 0,
+                      notes: null,
+                    },
+                  ],
+                }));
+              }}
+            >
+              <option value="">+ Add exercise…</option>
+              {EXERCISE_CATALOG.map((entry) => {
+                const isLocked = !canUseExercise(entitlements, entry.id);
+                const text = entry.hold ? `${entry.label} (seconds)` : entry.label;
+                return (
+                  <option key={entry.id} value={entry.id} disabled={isLocked}>
+                    {isLocked ? `🔒 ${text} (${planLabel(planForExercise(entitlements, entry.id))})` : text}
+                  </option>
+                );
+              })}
+            </select>
+          </fieldset>
+        );
+      })}
+
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        <button type="submit" className="btn" disabled={isSaving}>
+          {isSaving ? 'Saving…' : isEdit ? 'Save changes' : 'Save program'}
         </button>
-        <button className="btn" onClick={save} disabled={isSaving}>
-          {isSaving ? 'Saving…' : 'Save program'}
+        <button type="button" className="btn secondary" onClick={onCancel}>
+          Cancel
         </button>
       </div>
-    </div>
+    </form>
   );
 }
 
-function NumberField({ label, value, min, max, onChange }) {
+function NumberField({ label, a11yLabel, value, min, max, onChange }) {
   return (
     <label className="row" style={{ gap: 5 }}>
-      <span className="muted" style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase' }}>
+      <span className="muted" style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase' }} aria-hidden="true">
         {label}
       </span>
       <input
         className="input"
         type="number"
+        aria-label={a11yLabel}
         style={{ width: 74 }}
         value={value}
         min={min}
