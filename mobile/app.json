@@ -9,6 +9,7 @@
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
+      "bundleIdentifier": "com.ahmadiss12.coachvision",
       "supportsTablet": true,
       "infoPlist": {
         "NSCameraUsageDescription": "Allow CoachVision to access the camera for live workout pose tracking.",
