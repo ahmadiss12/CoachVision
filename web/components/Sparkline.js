@@ -3,8 +3,11 @@
 /**
  * Dependency-free SVG line chart with dots and a soft area fill.
  * points: array of numbers (chronological). Renders nothing with < 2 points.
+ * format: turns a value into the text shown for min and max (default: rounded number).
  */
-export function Sparkline({ points, width = 520, height = 120, color = 'var(--brand)', label }) {
+const roundNumber = (value) => String(Math.round(value));
+
+export function Sparkline({ points, width = 520, height = 120, color = 'var(--brand)', label, format = roundNumber }) {
   const values = (points || []).filter((v) => Number.isFinite(v));
   if (values.length < 2) {
     return <p className="muted">Not enough data yet.</p>;
@@ -27,11 +30,11 @@ export function Sparkline({ points, width = 520, height = 120, color = 'var(--br
         <div className="row between" style={{ marginBottom: 6 }}>
           <span className="muted">{label}</span>
           <span className="muted">
-            min {Math.round(min)} · max {Math.round(max)}
+            min {format(min)} · max {format(max)}
           </span>
         </div>
       ) : null}
-      <svg width="100%" viewBox={`0 0 ${width} ${height}`} style={{ display: 'block' }}>
+      <svg width="100%" viewBox={`0 0 ${width} ${height}`} style={{ display: 'block' }} aria-hidden="true">
         <path d={area} fill={color} opacity="0.12" />
         <path d={path} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />
         {coords.map(([x, y], i) => (

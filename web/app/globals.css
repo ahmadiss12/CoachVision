@@ -239,6 +239,10 @@ button {
   grid-template-columns: repeat(4, 1fr);
 }
 
+.grid.stats {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
 @media (max-width: 900px) {
   .grid.cols-4 {
     grid-template-columns: repeat(2, 1fr);
@@ -484,6 +488,18 @@ label.field {
 .text-warning {
   color: var(--warning);
   font-weight: 800;
+}
+
+.breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--brand);
+  font-weight: 800;
+}
+
+.breadcrumb:hover {
+  text-decoration: underline;
 }
 
 .client-link {

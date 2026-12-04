@@ -1,23 +1,31 @@
 'use client';
 
-import { useParams, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { Sparkline } from '@/components/Sparkline';
 import { ErrorBox } from '@/components/ErrorBox';
+import { exerciseLabel, isHold } from '@/lib/exercises';
+import { formatDate, formatDateTime, formatDuration, plural } from '@/lib/format';
 
-function formatDuration(seconds) {
-  if (!seconds) return '0s';
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+const isScored = (score) => Number(score) > 0;
+
+/** "40 reps" for rep exercises, "2m 25s held" for plank and wall sit. */
+function formatOutput(session) {
+  const amount = session.totalReps ?? 0;
+  return isHold(session.exerciseId) ? `${formatDuration(amount)} held` : plural(amount, 'rep');
+}
+
+function scoreTone(score) {
+  return score >= 80 ? 'success' : score >= 60 ? 'warning' : 'danger';
 }
 
 export default function ClientDetailPage() {
   const { clientId } = useParams();
-  const searchParams = useSearchParams();
-  const clientName = searchParams.get('name') || 'Client';
 
+  // The name comes from the coach's own client list, so a direct link or a reload still shows it.
+  const [client, setClient] = useState(undefined); // undefined: loading, null: not one of your clients
   const [sessions, setSessions] = useState([]);
   const [assignments, setAssignments] = useState([]);
   const [detail, setDetail] = useState(null);
@@ -26,13 +34,34 @@ export default function ClientDetailPage() {
 
   useEffect(() => {
     if (!clientId) return;
-    api(`/trainer/clients/${clientId}/sessions`)
-      .then(setSessions)
-      .catch((err) => setError(err?.message || 'Failed to load sessions.'));
-    api(`/trainer/clients/${clientId}/assignments`)
-      .then(setAssignments)
-      .catch(() => setAssignments([]));
+    let cancelled = false;
+    api('/trainer/clients')
+      .then((rows) => {
+        if (cancelled) return;
+        const found = rows.find((row) => String(row.clientId) === String(clientId)) || null;
+        setClient(found);
+        if (!found) return;
+        api(`/trainer/clients/${clientId}/sessions`)
+          .then((rows2) => !cancelled && setSessions(rows2))
+          .catch((err) => !cancelled && setError(err?.message || "Couldn't load this client's workouts."));
+        api(`/trainer/clients/${clientId}/assignments`)
+          .then((rows2) => !cancelled && setAssignments(rows2))
+          .catch(() => !cancelled && setAssignments([]));
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setClient(null);
+        setError(err?.message || "Couldn't load this client.");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [clientId]);
+
+  useEffect(() => {
+    if (client === undefined) return;
+    document.title = client ? `${client.displayName} | CoachVision Dashboard` : 'Client | CoachVision Dashboard';
+  }, [client]);
 
   const activeAssignment = assignments.find((a) => a.status === 'active') || null;
 
@@ -40,8 +69,9 @@ export default function ClientDetailPage() {
   const chartData = useMemo(() => {
     const chrono = [...sessions].reverse();
     return {
-      scores: chrono.map((s) => (s.avgFormScore != null ? Number(s.avgFormScore) : null)).filter((v) => v != null),
-      reps: chrono.map((s) => s.totalReps ?? 0),
+      scores: chrono.filter((s) => isScored(s.avgFormScore)).map((s) => Number(s.avgFormScore)),
+      reps: chrono.filter((s) => !isHold(s.exerciseId)).map((s) => s.totalReps ?? 0),
+      holds: chrono.filter((s) => isHold(s.exerciseId)).map((s) => s.totalReps ?? 0),
     };
   }, [sessions]);
 
@@ -56,38 +86,79 @@ export default function ClientDetailPage() {
     try {
       setDetail(await api(`/trainer/clients/${clientId}/sessions/${session.id}`));
     } catch (err) {
-      setDetail({ error: err?.message || 'Failed to load breakdown.' });
+      setDetail({ error: err?.message || "Couldn't load this workout's breakdown." });
     }
   };
 
-  const totalReps = sessions.reduce((sum, s) => sum + (s.totalReps ?? 0), 0);
+  const totalReps = sessions
+    .filter((s) => !isHold(s.exerciseId))
+    .reduce((sum, s) => sum + (s.totalReps ?? 0), 0);
+  const holdSeconds = sessions
+    .filter((s) => isHold(s.exerciseId))
+    .reduce((sum, s) => sum + (s.totalReps ?? 0), 0);
   const avgScore = chartData.scores.length
     ? Math.round(chartData.scores.reduce((a, b) => a + b, 0) / chartData.scores.length)
     : null;
 
+  const breadcrumb = (
+    <nav aria-label="Breadcrumb" style={{ marginBottom: 8 }}>
+      <Link href="/clients" className="breadcrumb">
+        ‹ Clients
+      </Link>
+    </nav>
+  );
+
+  if (client === undefined) {
+    return (
+      <>
+        {breadcrumb}
+        <p className="muted">Loading…</p>
+      </>
+    );
+  }
+
+  if (client === null) {
+    return (
+      <>
+        {breadcrumb}
+        <h1 className="page-title">Client</h1>
+        {error ? (
+          <ErrorBox>{error}</ErrorBox>
+        ) : (
+          <p className="page-subtitle">This person is not one of your clients any more.</p>
+        )}
+      </>
+    );
+  }
+
   return (
     <>
+      {breadcrumb}
       <h1 className="page-title" style={{ textTransform: 'capitalize' }}>
-        {clientName}
+        {client.displayName}
       </h1>
-      <p className="page-subtitle">Session history, movement quality, and plan compliance.</p>
+      <p className="page-subtitle">Workout history, form scores and plan progress.</p>
       {error ? <ErrorBox>{error}</ErrorBox> : null}
 
-      <div className="grid cols-4" style={{ marginBottom: 14 }}>
+      <div className="grid stats" style={{ marginBottom: 14 }}>
         <div className="stat-card">
           <div className="value">{sessions.length}</div>
-          <div className="label">Completed sessions</div>
+          <div className="label">Completed workouts</div>
         </div>
         <div className="stat-card">
           <div className="value">{totalReps}</div>
-          <div className="label">Total reps / seconds</div>
+          <div className="label">Total reps</div>
         </div>
         <div className="stat-card">
-          <div className="value">{avgScore ?? '--'}</div>
+          <div className="value">{formatDuration(holdSeconds)}</div>
+          <div className="label">Hold time</div>
+        </div>
+        <div className="stat-card">
+          <div className="value">{avgScore ?? '—'}</div>
           <div className="label">Avg form score</div>
         </div>
         <div className="stat-card">
-          <div className="value">{activeAssignment ? activeAssignment.sessionsCompleted : '--'}</div>
+          <div className="value">{activeAssignment ? activeAssignment.sessionsCompleted : '—'}</div>
           <div className="label">Plan workouts done</div>
         </div>
       </div>
@@ -100,10 +171,8 @@ export default function ClientDetailPage() {
                 On plan: {activeAssignment.programName}
               </div>
               <span className="muted">
-                Day {activeAssignment.daysElapsed ?? '--'} · started{' '}
-                {new Date(activeAssignment.startDate).toLocaleDateString()} ·{' '}
-                {activeAssignment.sessionsCompleted} plan workout
-                {activeAssignment.sessionsCompleted === 1 ? '' : 's'} completed
+                Started {formatDate(activeAssignment.startDate)} ·{' '}
+                {plural(activeAssignment.sessionsCompleted, 'plan workout')} completed
               </span>
             </div>
             <span className="badge success">active</span>
@@ -111,34 +180,45 @@ export default function ClientDetailPage() {
         </div>
       ) : (
         <div className="card" style={{ marginBottom: 14 }}>
-          <span className="muted">No active program — assign one from the Programs page.</span>
+          <span className="muted">No active program. Assign one from the Programs page.</span>
         </div>
       )}
 
       <div className="grid cols-2" style={{ marginBottom: 14 }}>
         <div className="card">
-          <div className="section-title">Form score over time</div>
-          <Sparkline points={chartData.scores} color="var(--success)" label="per completed session" />
+          <h2 className="section-title">Form score over time</h2>
+          <Sparkline points={chartData.scores} color="var(--success)" label="per scored workout" />
         </div>
         <div className="card">
-          <div className="section-title">Output per session</div>
-          <Sparkline points={chartData.reps} color="var(--brand)" label="reps / hold seconds" />
+          <h2 className="section-title">Reps per session</h2>
+          <Sparkline
+            points={chartData.reps}
+            color="var(--brand)"
+            label="rep exercises"
+            format={(value) => plural(Math.round(value), 'rep')}
+          />
+        </div>
+        <div className="card">
+          <h2 className="section-title">Hold time per session</h2>
+          <Sparkline points={chartData.holds} color="var(--brand)" label="plank and wall sit" format={formatDuration} />
         </div>
       </div>
 
-      <div className="card" style={{ padding: 0 }} tabIndex={0} role="region" aria-label="Sessions">
+      <div className="card" style={{ padding: 0 }} tabIndex={0} role="region" aria-label="Workouts">
         {sessions.length === 0 ? (
           <p className="empty">No completed workouts yet.</p>
         ) : (
           <table>
             <thead>
               <tr>
-                <th>Exercise</th>
-                <th>Date</th>
-                <th>Output</th>
-                <th>Duration</th>
-                <th>Score</th>
-                <th />
+                <th scope="col">Exercise</th>
+                <th scope="col">Date</th>
+                <th scope="col">Output</th>
+                <th scope="col">Duration</th>
+                <th scope="col">Score</th>
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -160,30 +240,35 @@ export default function ClientDetailPage() {
 }
 
 function SessionRow({ session, isOpen, detail, onToggle }) {
+  const panelId = `session-detail-${session.id}`;
   return (
     <>
-      <tr className="clickable" onClick={onToggle}>
-        <td style={{ fontWeight: 800, textTransform: 'capitalize' }}>
-          {String(session.exerciseId || '').replace(/_/g, ' ')}
-        </td>
-        <td className="muted">{session.endedAt ? new Date(session.endedAt).toLocaleString() : '--'}</td>
-        <td>{session.totalReps ?? 0}</td>
-        <td className="muted">{formatDuration(session.durationSeconds)}</td>
+      <tr>
+        <td style={{ fontWeight: 800 }}>{exerciseLabel(session.exerciseId)}</td>
+        <td className="muted nowrap">{session.endedAt ? formatDateTime(session.endedAt) : '—'}</td>
+        <td className="nowrap">{formatOutput(session)}</td>
+        <td className="muted nowrap">{formatDuration(session.durationSeconds)}</td>
         <td>
-          {session.avgFormScore > 0 ? (
-            <span className={`badge ${session.avgFormScore >= 80 ? 'success' : session.avgFormScore >= 60 ? 'warning' : 'danger'}`}>
-              {Math.round(session.avgFormScore)}
-            </span>
+          {isScored(session.avgFormScore) ? (
+            <span className={`badge ${scoreTone(session.avgFormScore)}`}>{Math.round(session.avgFormScore)}</span>
           ) : (
-            <span className="badge dim">--</span>
+            '—'
           )}
         </td>
         <td style={{ textAlign: 'right' }}>
-          <span className="badge brand">{isOpen ? 'close' : 'details'}</span>
+          <button
+            type="button"
+            className="btn secondary small"
+            aria-expanded={isOpen}
+            aria-controls={panelId}
+            onClick={onToggle}
+          >
+            {isOpen ? 'Hide details' : 'Details'}
+          </button>
         </td>
       </tr>
       {isOpen ? (
-        <tr>
+        <tr id={panelId}>
           <td colSpan={6} style={{ background: 'var(--surface-alt)' }}>
             {!detail ? (
               <span className="muted">Loading breakdown…</span>
@@ -209,10 +294,13 @@ function SessionDetail({ detail }) {
     <div style={{ display: 'grid', gap: 12, padding: '6px 0' }}>
       <div className="row" style={{ flexWrap: 'wrap', gap: 18 }}>
         <span className="muted">
-          Target <b style={{ color: 'var(--text)' }}>{detail.targetSets}×{detail.targetReps}</b>
+          Target{' '}
+          <b style={{ color: 'var(--text)' }}>
+            {detail.targetSets} × {isHold(detail.exerciseId) ? formatDuration(detail.targetReps) : detail.targetReps}
+          </b>
         </span>
         <span className="muted">
-          Done <b style={{ color: 'var(--text)' }}>{detail.totalReps ?? 0}</b>
+          Done <b style={{ color: 'var(--text)' }}>{formatOutput(detail)}</b>
         </span>
         {compliance != null ? (
           <span className={`badge ${compliance >= 90 ? 'success' : compliance >= 60 ? 'warning' : 'danger'}`}>
@@ -243,9 +331,9 @@ function SessionDetail({ detail }) {
           </div>
           {feedback.topErrors?.length ? (
             <div>
-              <div className="section-title" style={{ fontSize: 13 }}>
+              <h3 className="section-title" style={{ fontSize: 13 }}>
                 Errors detected
-              </div>
+              </h3>
               <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
                 {feedback.topErrors.map((err) => (
                   <span
@@ -260,9 +348,9 @@ function SessionDetail({ detail }) {
           ) : null}
           {feedback.actionItems?.length ? (
             <div>
-              <div className="section-title" style={{ fontSize: 13 }}>
+              <h3 className="section-title" style={{ fontSize: 13 }}>
                 Coaching actions
-              </div>
+              </h3>
               <ul style={{ paddingLeft: 18, display: 'grid', gap: 6 }}>
                 {feedback.actionItems.map((action) => (
                   <li key={`${action.priority}-${action.title}`} style={{ lineHeight: 1.6 }}>
