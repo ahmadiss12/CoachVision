@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import { ErrorBox } from '@/components/ErrorBox';
 
 const EXERCISE_CATALOG = [
   { id: 'squat', label: 'Squat', load: true },
@@ -59,7 +60,7 @@ export default function ProgramsPage() {
           {showBuilder ? 'Close builder' : '+ New program'}
         </button>
       </div>
-      {error ? <div className="error-box">{error}</div> : null}
+      {error ? <ErrorBox>{error}</ErrorBox> : null}
 
       {showBuilder ? (
         <ProgramBuilder
@@ -244,7 +245,7 @@ function ProgramBuilder({ onSaved }) {
 
   return (
     <div className="card" style={{ marginTop: 14, display: 'grid', gap: 14 }}>
-      {error ? <div className="error-box" style={{ marginBottom: 0 }}>{error}</div> : null}
+      {error ? <ErrorBox style={{ marginBottom: 0 }}>{error}</ErrorBox> : null}
       <div className="grid cols-2">
         <div>
           <label className="field">Program name</label>

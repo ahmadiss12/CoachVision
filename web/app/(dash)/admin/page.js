@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { ErrorBox } from '@/components/ErrorBox';
 
 const ROLE_TONES = { client: 'brand', trainer: 'success', admin: 'warning' };
 
@@ -69,7 +70,7 @@ export default function AdminPage() {
     <>
       <h1 className="page-title">Admin</h1>
       <p className="page-subtitle">Platform overview and user management.</p>
-      {error ? <div className="error-box">{error}</div> : null}
+      {error ? <ErrorBox>{error}</ErrorBox> : null}
 
       {stats ? (
         <div className="grid cols-4" style={{ marginBottom: 14 }}>

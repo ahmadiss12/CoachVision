@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import { ErrorBox } from '@/components/ErrorBox';
 
 export default function ClientsPage() {
   const router = useRouter();
@@ -55,7 +56,7 @@ export default function ClientsPage() {
         {clients.length} active coaching {clients.length === 1 ? 'relationship' : 'relationships'}
         {liveSessions.length > 0 ? ` · ${liveSessions.length} training right now` : ''}.
       </p>
-      {error ? <div className="error-box">{error}</div> : null}
+      {error ? <ErrorBox>{error}</ErrorBox> : null}
       <div className="card" style={{ padding: 0 }} tabIndex={0} role="region" aria-label="Clients">
         {isLoading ? (
           <p className="empty">Loading…</p>

@@ -4,6 +4,7 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { Sparkline } from '@/components/Sparkline';
+import { ErrorBox } from '@/components/ErrorBox';
 
 function formatDuration(seconds) {
   if (!seconds) return '0s';
@@ -70,7 +71,7 @@ export default function ClientDetailPage() {
         {clientName}
       </h1>
       <p className="page-subtitle">Session history, movement quality, and plan compliance.</p>
-      {error ? <div className="error-box">{error}</div> : null}
+      {error ? <ErrorBox>{error}</ErrorBox> : null}
 
       <div className="grid cols-4" style={{ marginBottom: 14 }}>
         <div className="stat-card">
@@ -187,7 +188,7 @@ function SessionRow({ session, isOpen, detail, onToggle }) {
             {!detail ? (
               <span className="muted">Loading breakdown…</span>
             ) : detail.error ? (
-              <span style={{ color: 'var(--danger)' }}>{detail.error}</span>
+              <ErrorBox style={{ marginBottom: 0 }}>{detail.error}</ErrorBox>
             ) : (
               <SessionDetail detail={detail} />
             )}

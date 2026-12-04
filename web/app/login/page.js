@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
+import { ErrorBox } from '@/components/ErrorBox';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -37,7 +38,7 @@ export default function LoginPage() {
           Coach<span>Vision</span>
         </h1>
         <p className="muted">Trainer &amp; admin dashboard. Sign in with your account.</p>
-        {error ? <div className="error-box">{error}</div> : null}
+        {error ? <ErrorBox>{error}</ErrorBox> : null}
         <div>
           <label className="field" htmlFor="email">
             Email

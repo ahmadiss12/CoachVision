@@ -4,15 +4,25 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
+import {
+  ChatbubblesIcon,
+  CloseIcon,
+  LogOutIcon,
+  MailIcon,
+  MenuIcon,
+  PeopleIcon,
+  ReaderIcon,
+  ShieldCheckmarkIcon,
+} from '@/components/Icons';
 
 const TRAINER_LINKS = [
-  { href: '/clients', label: '👥 Clients' },
-  { href: '/programs', label: '📋 Programs' },
-  { href: '/messages', label: '💬 Messages' },
-  { href: '/invites', label: '✉️ Invites' },
+  { href: '/clients', label: 'Clients', Icon: PeopleIcon },
+  { href: '/programs', label: 'Programs', Icon: ReaderIcon },
+  { href: '/messages', label: 'Messages', Icon: ChatbubblesIcon },
+  { href: '/invites', label: 'Invites', Icon: MailIcon },
 ];
 
-const ADMIN_LINKS = [{ href: '/admin', label: '🛡️ Admin' }];
+const ADMIN_LINKS = [{ href: '/admin', label: 'Admin', Icon: ShieldCheckmarkIcon }];
 
 export default function DashLayout({ children }) {
   const router = useRouter();
@@ -55,17 +65,20 @@ export default function DashLayout({ children }) {
             aria-controls="dash-nav"
             onClick={() => setMenuOpen((open) => !open)}
           >
+            {menuOpen ? <CloseIcon /> : <MenuIcon />}
             {menuOpen ? 'Close' : 'Menu'}
           </button>
         </div>
         <nav id="dash-nav" className="sidebar-nav" aria-label="Dashboard">
-        {links.map((link) => (
+        {links.map(({ href, label, Icon }) => (
           <Link
-            key={link.href}
-            href={link.href}
-            className={`nav-link ${pathname.startsWith(link.href) ? 'active' : ''}`}
+            key={href}
+            href={href}
+            className={`nav-link ${pathname.startsWith(href) ? 'active' : ''}`}
+            aria-current={pathname.startsWith(href) ? 'page' : undefined}
           >
-            {link.label}
+            <Icon />
+            {label}
           </Link>
         ))}
         <div className="spacer" />
@@ -78,12 +91,14 @@ export default function DashLayout({ children }) {
           </span>
         </div>
         <button
+          type="button"
           className="btn secondary"
           onClick={() => {
             logout();
             router.replace('/login');
           }}
         >
+          <LogOutIcon />
           Sign out
         </button>
         </nav>

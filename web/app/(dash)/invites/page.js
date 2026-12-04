@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import { ErrorBox } from '@/components/ErrorBox';
 
 const STATUS_TONES = { pending: 'warning', accepted: 'success', revoked: 'danger', expired: 'dim' };
 
@@ -65,7 +66,7 @@ export default function InvitesPage() {
           {isCreating ? 'Creating…' : '+ New invite code'}
         </button>
       </div>
-      {error ? <div className="error-box">{error}</div> : null}
+      {error ? <ErrorBox>{error}</ErrorBox> : null}
 
       <div className="card" style={{ padding: 0 }} tabIndex={0} role="region" aria-label="Invite codes">
         {invites.length === 0 ? (

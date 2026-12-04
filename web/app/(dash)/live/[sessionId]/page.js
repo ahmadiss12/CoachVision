@@ -3,6 +3,7 @@
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { buildWsUrl } from '@/lib/api';
+import { ErrorBox } from '@/components/ErrorBox';
 
 const FORM_TONES = {
   Correct: 'var(--success)',
@@ -113,7 +114,7 @@ export default function LiveSessionPage() {
       </div>
 
       {status === 'error' ? (
-        <div className="error-box">{errorText}</div>
+        <ErrorBox>{errorText}</ErrorBox>
       ) : null}
 
       {status === 'ended' ? (

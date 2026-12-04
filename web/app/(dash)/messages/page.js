@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, buildWsUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { ErrorBox } from '@/components/ErrorBox';
 
 export default function MessagesPage() {
   const { user } = useAuth();
@@ -94,7 +95,7 @@ export default function MessagesPage() {
     <>
       <h1 className="page-title">Messages</h1>
       <p className="page-subtitle">Chat with your linked clients — delivered instantly.</p>
-      {error ? <div className="error-box">{error}</div> : null}
+      {error ? <ErrorBox>{error}</ErrorBox> : null}
 
       <div className={`messages-grid ${activePartner ? 'has-active' : ''}`}>
         <div className="card conversation-list" style={{ padding: 0, overflow: 'hidden' }}>
