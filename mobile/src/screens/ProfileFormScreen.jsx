@@ -9,6 +9,7 @@ import { Card } from '@/src/components/Card';
 import { Input } from '@/src/components/Input';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
+import { formatBirthDate } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
 
@@ -174,7 +175,7 @@ export function ProfileFormScreen({ mode }) {
                       boxSizing: 'border-box',
                   },
               })
-            ) : (<Pressable onPress={openDobPicker} accessibilityRole="button" accessibilityLabel={dobDate ? `Date of birth, ${formatYmd(dobDate)}` : 'Choose your date of birth'} style={({ pressed }) => [
+            ) : (<Pressable onPress={openDobPicker} accessibilityRole="button" accessibilityLabel={dobDate ? `Date of birth, ${formatBirthDate(dobDate)}` : 'Choose your date of birth'} style={({ pressed }) => [
                     styles.dobField,
                     {
                         borderColor: fieldErrors.dob ? colors.danger : colors.fieldBorder,
@@ -182,9 +183,9 @@ export function ProfileFormScreen({ mode }) {
                         opacity: pressed ? 0.9 : 1,
                     },
                 ]}>
-                <Ionicons name="calendar-outline" size={18} color={colors.brandAlt} />
-                <Text style={[styles.dobValue, { color: dobDate ? colors.textPrimary : colors.textSecondary }]}>{dobDate ? formatYmd(dobDate) : 'Choose a date'}</Text>
-                <Ionicons name="chevron-down" size={18} color={colors.textSecondary} />
+                <Ionicons name="calendar-outline" size={18} color={colors.brandAlt} aria-hidden />
+                <Text style={[styles.dobValue, { color: dobDate ? colors.textPrimary : colors.textSecondary }]}>{dobDate ? formatBirthDate(dobDate) : 'Choose a date'}</Text>
+                <Ionicons name="chevron-down" size={18} color={colors.textSecondary} aria-hidden />
               </Pressable>)}
             {fieldErrors.dob ? <Text style={[styles.fieldError, { color: colors.danger }]}>{fieldErrors.dob}</Text> : null}
           </View>
@@ -195,14 +196,16 @@ export function ProfileFormScreen({ mode }) {
         </Card>
 
         {Platform.OS === 'ios' ? (<Modal animationType="slide" transparent visible={iosPickerVisible} onRequestClose={() => setIosPickerVisible(false)}>
-            <Pressable style={styles.modalBackdrop} onPress={() => setIosPickerVisible(false)}>
-              <Pressable style={[styles.modalSheet, { backgroundColor: colors.surface }]} onPress={(e) => e.stopPropagation()}>
+            {/* The backdrop and sheet wrappers are not accessibility elements, so
+                VoiceOver can reach the picker wheels inside instead of stopping at a big button. */}
+            <Pressable style={styles.modalBackdrop} onPress={() => setIosPickerVisible(false)} accessible={false} importantForAccessibility="no">
+              <Pressable style={[styles.modalSheet, { backgroundColor: colors.surface }]} onPress={(e) => e.stopPropagation()} accessible={false} accessibilityViewIsModal>
                 <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
-                  <Pressable onPress={() => setIosPickerVisible(false)} hitSlop={12}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={() => setIosPickerVisible(false)} style={styles.modalButton}>
                     <Text style={[styles.modalAction, { color: colors.textSecondary }]}>Cancel</Text>
                   </Pressable>
-                  <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>Date of birth</Text>
-                  <Pressable onPress={() => { setDobDate((current) => current ?? PICKER_START_DATE); setIosPickerVisible(false); }} hitSlop={12}>
+                  <Text accessibilityRole="header" style={[styles.modalTitle, { color: colors.textPrimary }]}>Date of birth</Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Done" onPress={() => { setDobDate((current) => current ?? PICKER_START_DATE); setIosPickerVisible(false); }} style={styles.modalButton}>
                     <Text style={[styles.modalAction, { color: colors.brandAlt, fontWeight: '700' }]}>Done</Text>
                   </Pressable>
                 </View>
@@ -292,4 +295,5 @@ const styles = StyleSheet.create({
     },
     modalTitle: { fontSize: 16, fontWeight: '700' },
     modalAction: { fontSize: 16 },
+    modalButton: { minHeight: 44, minWidth: 44, justifyContent: 'center', paddingHorizontal: 4 },
 });
