@@ -216,9 +216,24 @@ export function WorkoutSetupScreen() {
     const exerciseRows = useMemo(() => ([
         ...chunk(resolvedExercises, 2),
     ]), [resolvedExercises]);
+    // Starting takes two server calls, which can take several seconds on a
+    // slow connection. Ignore extra taps meanwhile so only one session starts.
+    const startingRef = useRef(false);
+    const [isStarting, setIsStarting] = useState(false);
     const begin = async () => {
-        if (!selectedExercise)
+        if (!selectedExercise || startingRef.current)
             return;
+        startingRef.current = true;
+        setIsStarting(true);
+        try {
+            await startSelectedWorkout();
+        }
+        finally {
+            startingRef.current = false;
+            setIsStarting(false);
+        }
+    };
+    const startSelectedWorkout = async () => {
         const meta = getExerciseMetadata(selectedExercise);
         const loadKg = supportsExternalLoad(selectedExercise) ? externalLoadKg : 0;
         const started = await startWorkout({
@@ -412,7 +427,7 @@ export function WorkoutSetupScreen() {
 
           <View style={[styles.readinessCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.readinessHeader}>
-              <View>
+              <View style={styles.readinessCopy}>
                 <Text style={[styles.panelTitle, { color: colors.textPrimary }]}>How you feel today</Text>
                 <Text style={[styles.panelHint, { color: colors.textSecondary }]}>
                   {isCheckingReadiness
@@ -620,7 +635,7 @@ export function WorkoutSetupScreen() {
         {/* Start stays in reach while the person adjusts the check above. */}
         <View style={[styles.startBar, { backgroundColor: colors.background, borderTopColor: colors.border }]}>
           {latestError ? <Text style={[styles.error, { color: colors.danger }]}>{latestError}</Text> : null}
-          <PrimaryButton icon="videocam-outline" title="Start live session" onPress={begin}/>
+          <PrimaryButton icon="videocam-outline" title={isStarting ? 'Starting…' : 'Start live session'} busy={isStarting} onPress={begin}/>
         </View>
         </>)}
       <AiPrefetch />
@@ -691,10 +706,14 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         gap: 12,
     },
+    // The text wraps so the score never gets pushed off the card.
+    readinessCopy: { flex: 1, minWidth: 0 },
     panelTitle: { fontSize: 17, fontWeight: '800' },
     panelHint: { fontSize: 13, marginTop: 2 },
     scorePill: {
-        width: 76,
+        flexShrink: 0,
+        minWidth: 76,
+        paddingHorizontal: 6,
         minHeight: 58,
         borderRadius: 8,
         borderWidth: 1,
