@@ -51,7 +51,7 @@ export function ProfileScreen() {
             setIsSavingPhoto(false);
         }
     };
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView edges={['top', 'left', 'right']} style={[styles.safe, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <ScreenHeader icon="person-circle-outline" title="Profile" subtitle="Body data and account identity." />
 
@@ -133,7 +133,7 @@ function InfoRow({ icon, label, value, colors }) {
 
 const styles = StyleSheet.create({
     safe: { flex: 1 },
-    container: { padding: 20, gap: 14, paddingBottom: 110 },
+    container: { padding: 20, gap: 14, paddingBottom: 32 },
     identityCard: { alignItems: 'center', gap: 12 },
     avatarButton: { position: 'relative' },
     avatar: { width: 118, height: 118, borderRadius: 59, borderWidth: 1 },

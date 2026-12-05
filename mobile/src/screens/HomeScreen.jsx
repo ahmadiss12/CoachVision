@@ -1,7 +1,7 @@
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ProgressRing } from '@/src/components/ProgressRing';
@@ -140,6 +140,7 @@ export function HomeScreen() {
     const router = useRouter();
     const { authUser, history, sessionCount, profile, goals, bodyMetrics, themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
+    const { width, fontScale } = useWindowDimensions();
     const [hasCoachPlan, setHasCoachPlan] = useState(false);
     const firstName = getFirstName(authUser);
     const now = new Date();
@@ -176,7 +177,14 @@ export function HomeScreen() {
     const openHistory = () => router.push('/(app)/history');
     const startWorkout = () => router.push('/(app)/workout-setup');
 
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    const heroTitle = hasCoachPlan ? "Follow your coach's plan" : suggestion.focus;
+    // Large text or display size: put the ring above the focus text when its
+    // longest word (e.g. "Recomposition") wouldn't fit beside the ring, so
+    // words aren't split. 210 = page and card padding + ring + gap.
+    const longestWord = Math.max(0, ...String(heroTitle || '').split(/\s+/).map((word) => word.length));
+    const stackHero = longestWord * 20 * 0.62 * fontScale > width - 210;
+
+    return (<SafeAreaView edges={['top', 'left', 'right']} style={[styles.safe, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         {/* Greeting */}
         <View style={styles.header}>
@@ -206,7 +214,7 @@ export function HomeScreen() {
 
         {/* This week: goal ring, next step, last 7 days */}
         <View style={[styles.hero, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <View style={styles.heroTop}>
+          <View style={[styles.heroTop, stackHero && styles.heroTopStacked]}>
             <ProgressRing
               progress={week.sessions / Math.max(1, weeklyTarget)}
               color={goalReached ? colors.success : colors.brandAlt}
@@ -223,12 +231,12 @@ export function HomeScreen() {
                 {goalReached ? 'goal reached' : 'this week'}
               </Text>
             </ProgressRing>
-            <View style={styles.heroCopy}>
+            <View style={[styles.heroCopy, stackHero && styles.heroCopyStacked]}>
               <Text style={[styles.eyebrow, { color: colors.brandAlt }]}>
                 {hasCoachPlan ? 'This week' : 'Next focus'}
               </Text>
               <Text style={[styles.heroTitle, { color: colors.textPrimary }]}>
-                {hasCoachPlan ? "Follow your coach's plan" : suggestion.focus}
+                {heroTitle}
               </Text>
               <Text style={[styles.heroNote, { color: colors.textSecondary }]}>
                 {week.seconds > 0 ? `${formatDuration(week.seconds)} trained in 7 days` : 'Nothing logged in the last 7 days'}
@@ -268,7 +276,12 @@ export function HomeScreen() {
           >
             {week.days.map((day) => (
               <View key={dayKey(day.date)} style={styles.dayCol}>
-                <Text style={[styles.dayName, { color: day.isToday ? colors.textPrimary : colors.textSecondary }]}>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.6}
+                  style={[styles.dayName, { color: day.isToday ? colors.textPrimary : colors.textSecondary }]}
+                >
                   {day.isToday ? 'Today' : WEEKDAYS[day.date.getDay()]}
                 </Text>
                 <View
@@ -497,7 +510,7 @@ function TrainingRow({ item, colors }) {
 
 const styles = StyleSheet.create({
     safe: { flex: 1 },
-    container: { padding: 20, gap: 14, paddingBottom: 110 },
+    container: { padding: 20, gap: 14, paddingBottom: 32 },
 
     header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 2 },
     headerCopy: { flex: 1, minWidth: 0 },
@@ -516,10 +529,12 @@ const styles = StyleSheet.create({
 
     hero: { borderWidth: 1, borderRadius: 22, padding: 18, gap: 16 },
     heroTop: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+    heroTopStacked: { flexDirection: 'column', alignItems: 'flex-start' },
     ringValue: { fontSize: 30, lineHeight: 34, fontWeight: '900', fontVariant: ['tabular-nums'] },
     ringTarget: { fontSize: 18, fontWeight: '800' },
     ringLabel: { fontSize: 11, fontWeight: '800', marginTop: 1 },
     heroCopy: { flex: 1, minWidth: 0, gap: 3 },
+    heroCopyStacked: { flex: 0, alignSelf: 'stretch' },
     eyebrow: { fontSize: 12, fontWeight: '900', textTransform: 'uppercase', letterSpacing: 0.6 },
     heroTitle: { fontSize: 20, lineHeight: 25, fontWeight: '900' },
     heroNote: { fontSize: 13, lineHeight: 18, fontWeight: '700', marginTop: 2 },

@@ -22,6 +22,10 @@ code), but test the APK before release.
 
 ## Checklist
 
+The short list is below. For a full pass (about 80 checks: layout, back
+button, network, accessibility, coach accounts), use
+[phone-test-list.md](phone-test-list.md).
+
 Tick each one. If something fails, write down the screen and what happened.
 
 ### Camera and counting

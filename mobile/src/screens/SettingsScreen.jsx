@@ -136,7 +136,7 @@ export function SettingsScreen() {
         }
         setDeleteError(result?.message || 'Could not delete the account.');
     };
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView edges={['top', 'left', 'right']} style={[styles.safe, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <ScreenHeader icon="options-outline" title="Settings" subtitle="Account, profile, and app preferences." />
 
@@ -390,7 +390,7 @@ function SettingRow({ icon, label, value, onPress, colors, isLast = false }) {
 
 const styles = StyleSheet.create({
     safe: { flex: 1 },
-    container: { padding: 20, gap: 14, paddingBottom: 110 },
+    container: { padding: 20, gap: 14, paddingBottom: 32 },
     profileHeader: {
         borderWidth: 1,
         borderRadius: 8,

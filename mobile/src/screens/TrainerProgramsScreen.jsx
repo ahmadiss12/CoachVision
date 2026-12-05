@@ -47,7 +47,7 @@ export function TrainerProgramsScreen() {
     // Only once the list has loaded, so the button does not flash away.
     const atProgramLimit = limits.maxPrograms != null && !isLoading && programs.length >= limits.maxPrograms;
 
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView edges={['top', 'left', 'right']} style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.container}>
         <ScreenHeader
           icon="reader-outline"
