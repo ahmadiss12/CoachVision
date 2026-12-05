@@ -1,6 +1,8 @@
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+    BackHandler,
+    Modal,
     Platform,
     Pressable,
     StyleSheet,
@@ -15,7 +17,8 @@ import { createMockWorkoutStream } from '../services/mock-workout-stream';
 import { createLiveSessionSocket } from '../services/ws/live-session';
 import { getExerciseMetadata } from '../constants/exercise-metadata';
 import { useAppState, useLiveMetrics } from '../state/app-state';
-import { colors } from '../theme/colors';
+import { colors, getThemeColors } from '../theme/colors';
+import { PrimaryButton } from '../components/PrimaryButton';
 
 const LANDMARK_SEND_INTERVAL_MS = 60;
 const UI_UPDATE_INTERVAL_MS = 80;
@@ -647,6 +650,8 @@ export function WorkoutLiveScreen() {
     const [isDemoMode, setIsDemoMode] = useState(false);
     const [liveStatus, setLiveStatus] = useState('idle');
     const [webStatus, setWebStatus] = useState('loading');
+    const [isLeaveOpen, setIsLeaveOpen] = useState(false);
+    const [isEnding, setIsEnding] = useState(false);
     const {
         authTokens,
         currentSession,
@@ -655,7 +660,9 @@ export function WorkoutLiveScreen() {
         latestError,
         clearError,
         setLatestError,
+        themeMode,
     } = useAppState();
+    const dialogColors = getThemeColors(themeMode);
 
     const liveMetrics = useLiveMetrics();
     // Before a session exists the store still holds its idle defaults, so keep
@@ -973,30 +980,81 @@ export function WorkoutLiveScreen() {
         router.replace('/(app)/(tabs)');
     };
 
+    // Leaving mid-workout used to drop the set without a word. Ask first once
+    // the workout has started or counted anything; before that, just leave.
+    const hasStarted = isRunning || primaryValue > 0;
+    const isHold = (metrics.measurementType || exerciseMeta.measurementType) === 'hold';
+    const doneText = isHold
+        ? `${primaryValue} ${primaryValue === 1 ? 'second' : 'seconds'}`
+        : `${primaryValue} ${primaryValue === 1 ? 'rep' : 'reps'}`;
+
+    const requestLeave = () => {
+        if (isEnding) {
+            return;
+        }
+        if (!hasStarted) {
+            leaveWorkout();
+            return;
+        }
+        setIsLeaveOpen(true);
+    };
+
+    const keepGoing = () => setIsLeaveOpen(false);
+
+    const leaveWithoutSaving = () => {
+        setIsLeaveOpen(false);
+        leaveWorkout();
+    };
+
+    const saveAndFinish = () => {
+        setIsLeaveOpen(false);
+        endSession();
+    };
+
+    const requestLeaveRef = useRef(requestLeave);
+    requestLeaveRef.current = requestLeave;
+    useEffect(() => {
+        const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+            requestLeaveRef.current();
+            return true;
+        });
+        return () => sub.remove();
+    }, []);
+
     const endSession = async () => {
+        if (isEnding) {
+            return;
+        }
+        setIsEnding(true);
         stopStreaming();
         Speech.stop();
         setIsRunning(false);
         setLiveStatus('idle');
-        let endedSummary = latestEndedSummaryRef.current;
-        if (wsRef.current && currentSession?.sessionId) {
-            const ackPromise = new Promise((resolve) => {
-                const timer = setTimeout(() => {
-                    pendingEndResolveRef.current = null;
-                    resolve(latestEndedSummaryRef.current);
-                }, 1500);
-                pendingEndResolveRef.current = (summary) => {
-                    clearTimeout(timer);
-                    resolve(summary);
-                };
-            });
-            wsRef.current.send({ type: 'end', sessionId: currentSession.sessionId });
-            endedSummary = await ackPromise;
+        try {
+            let endedSummary = latestEndedSummaryRef.current;
+            if (wsRef.current && currentSession?.sessionId) {
+                const ackPromise = new Promise((resolve) => {
+                    const timer = setTimeout(() => {
+                        pendingEndResolveRef.current = null;
+                        resolve(latestEndedSummaryRef.current);
+                    }, 1500);
+                    pendingEndResolveRef.current = (summary) => {
+                        clearTimeout(timer);
+                        resolve(summary);
+                    };
+                });
+                wsRef.current.send({ type: 'end', sessionId: currentSession.sessionId });
+                endedSummary = await ackPromise;
+            }
+            await finishWorkout({ endedSummary });
+            wsRef.current?.close();
+            wsRef.current = null;
+            router.replace('/(app)/session-summary');
+        } catch (error) {
+            // Never leave the screen stuck with End and back both blocked.
+            setIsEnding(false);
+            setLatestError(error?.message || "Couldn't save this workout. Try again.");
         }
-        await finishWorkout({ endedSummary });
-        wsRef.current?.close();
-        wsRef.current = null;
-        router.replace('/(app)/session-summary');
     };
 
     return (
@@ -1037,7 +1095,7 @@ export function WorkoutLiveScreen() {
               <Pressable
                 accessibilityLabel="Leave workout"
                 accessibilityRole="button"
-                onPress={leaveWorkout}
+                onPress={requestLeave}
                 style={({ pressed }) => [styles.liveBackButton, pressed && styles.liveBackButtonPressed]}
               >
                 <Ionicons name="chevron-back" size={23} color="#fff" />
@@ -1123,14 +1181,57 @@ export function WorkoutLiveScreen() {
                   <Ionicons name="pause" size={16} color={colors.textPrimary} />
                   <Text style={styles.controlText}>Pause</Text>
                 </Pressable>
-                <Pressable style={[styles.controlButton, styles.controlButtonDanger]} onPress={endSession} accessibilityRole="button" accessibilityLabel="End workout">
+                <Pressable
+                  style={[styles.controlButton, styles.controlButtonDanger, isEnding && styles.controlButtonDisabled]}
+                  onPress={endSession}
+                  disabled={isEnding}
+                  accessibilityRole="button"
+                  accessibilityLabel="End workout"
+                  accessibilityState={{ disabled: isEnding, busy: isEnding }}
+                >
                   <Ionicons name="stop" size={16} color="#fff" />
-                  <Text style={[styles.controlText, styles.controlTextDanger]}>End</Text>
+                  <Text style={[styles.controlText, styles.controlTextDanger]}>{isEnding ? 'Saving...' : 'End'}</Text>
                 </Pressable>
               </View>
             </View>
           </View>
         </SafeAreaView>
+
+        <Modal
+          visible={isLeaveOpen}
+          aria-label="End workout?"
+          transparent
+          animationType="fade"
+          onRequestClose={keepGoing}
+        >
+          <View style={styles.modalBackdrop}>
+            <View
+              accessibilityViewIsModal
+              style={[styles.modalCard, { backgroundColor: dialogColors.surface, borderColor: dialogColors.border }]}
+            >
+              <Text accessibilityRole="header" style={[styles.modalTitle, { color: dialogColors.textPrimary }]}>
+                End workout?
+              </Text>
+              <Text style={[styles.modalCopy, { color: dialogColors.textSecondary }]}>
+                {primaryValue > 0
+                    ? `You've done ${doneText}. Save this workout to your history, or leave without saving.`
+                    : `You haven't done any ${isHold ? 'seconds' : 'reps'} yet. If you leave now, nothing is saved.`}
+              </Text>
+              <View style={styles.modalActions}>
+                {primaryValue > 0 ? (
+                  <PrimaryButton title="Save and finish" icon="checkmark-outline" onPress={saveAndFinish} />
+                ) : null}
+                <PrimaryButton title="Keep going" variant="secondary" onPress={keepGoing} />
+                <PrimaryButton
+                  title="Leave without saving"
+                  variant="ghost"
+                  onPress={leaveWithoutSaving}
+                  textStyle={{ color: dialogColors.danger }}
+                />
+              </View>
+            </View>
+          </View>
+        </Modal>
       </View>
     );
 }
@@ -1369,4 +1470,22 @@ const styles = StyleSheet.create({
     controlText: { color: colors.textPrimary, fontSize: 13, fontWeight: '800' },
     controlTextDanger: { color: '#fff' },
     errorText: { color: '#fca5a5', fontSize: 12, textAlign: 'center' },
+    modalBackdrop: {
+        flex: 1,
+        backgroundColor: 'rgba(0, 0, 0, 0.6)',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 20,
+    },
+    modalCard: {
+        width: '100%',
+        maxWidth: 420,
+        borderRadius: 12,
+        borderWidth: 1,
+        padding: 18,
+        gap: 14,
+    },
+    modalTitle: { fontSize: 18, fontWeight: '900' },
+    modalCopy: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
+    modalActions: { gap: 10 },
 });
