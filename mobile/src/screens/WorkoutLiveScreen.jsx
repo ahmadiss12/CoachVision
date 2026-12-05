@@ -1143,7 +1143,13 @@ export function WorkoutLiveScreen() {
                 wsRef.current.send({ type: 'end', sessionId: currentSession.sessionId });
                 endedSummary = await ackPromise;
             }
-            await finishWorkout({ endedSummary });
+            const saved = await finishWorkout({ endedSummary });
+            if (!saved) {
+                // Not saved (finishWorkout shows why). Stay here so End can
+                // be pressed again; ending twice is safe on the server.
+                setIsEnding(false);
+                return;
+            }
             wsRef.current?.close();
             wsRef.current = null;
             router.replace('/(app)/session-summary');

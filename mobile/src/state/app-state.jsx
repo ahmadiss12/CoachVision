@@ -935,13 +935,23 @@ export function AppStateProvider({ children }) {
                 externalLoadKg: currentSession.config.readinessContext?.externalLoadKg ?? 0,
                 bodyWeightKg: currentSession.config.readinessContext?.bodyWeightKg ?? profile?.weightKg ?? null,
             });
-            let feedback = null;
-            try {
-                feedback = await getSessionFeedback(currentSession.sessionId);
-                setLatestFeedback(feedback);
-            } catch {
-                feedback = null;
-            }
+            // The workout is saved now. Feedback and the next prediction are
+            // extras: fetch them together (one wait, not two on a slow
+            // connection), and never let them fail the save.
+            const [feedback, nextFatiguePrediction] = await Promise.all([
+                getSessionFeedback(currentSession.sessionId)
+                    .then((result) => {
+                        setLatestFeedback(result);
+                        return result;
+                    })
+                    .catch(() => null),
+                predictFatigue({
+                    exerciseId: currentSession.config.exerciseName,
+                    userContext: currentSession.config.readinessContext ?? {},
+                    recentWindowDays: 14,
+                    silent: true,
+                }).catch(() => null),
+            ]);
 
             const endedAt = ended.endedAt || new Date().toISOString();
             const startedAt = ended.startedAt || currentSession.startedAt;
@@ -970,13 +980,6 @@ export function AppStateProvider({ children }) {
                 ?? ended.avgFormScore
                 ?? counterSummary.detection_quality
                 ?? Math.min(100, Math.round((liveMetrics.confidence || 0) * 100));
-            const nextFatiguePrediction = await predictFatigue({
-                exerciseId: currentSession.config.exerciseName,
-                userContext: currentSession.config.readinessContext ?? {},
-                recentWindowDays: 14,
-                silent: true,
-            });
-
             const summary = {
                 id: ended.id,
                 sessionId: ended.id,
