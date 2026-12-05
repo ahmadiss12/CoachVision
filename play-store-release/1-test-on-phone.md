@@ -52,7 +52,7 @@ Tick each one. If something fails, write down the screen and what happened.
 - [ ] Sign up, log out, log in.
 - [ ] Forgot password: the reset email arrives. This only works if Render has `EMAIL_PROVIDER` set to `resend` or `brevo`, with `EMAIL_FROM` and the API key. If no email comes, set those first.
 - [ ] Turn on airplane mode and open the app. It shows a clear "no connection" message.
-- [ ] Leave the app closed for 30 minutes, then open it. It still works (the server may take about a minute to wake up).
+- [ ] Leave the app closed for 30 minutes, then open it. It opens in a few seconds (the keep-awake job stops the server sleeping).
 - [ ] Delete account from Settings works and you can't log in after.
 
 ## Take the store screenshots
@@ -69,7 +69,8 @@ Good screens to show:
 7. Body progress
 8. Coach: a client's workouts (optional)
 
-Use a test account with realistic data, not your real name. Put the files in
+Sign in with the demo account (`coachvision@example.com`, see step 3) so
+the screenshots show realistic data, not your real name. Put the files in
 `store-assets/screenshots/` and delete the old ones. Play's rules: PNG or
 JPEG, each side at least 320 px, the long side no more than twice the short
 side. Phone screenshots usually pass as they are.
