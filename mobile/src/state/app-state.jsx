@@ -17,7 +17,7 @@ import {
   registerUser,
 } from '../services/api/auth';
 import { getEntitlements } from '../services/api/billing';
-import { clearApiAuthTokens, setApiAuthTokens } from '../services/api/client';
+import { clearApiAuthTokens, NETWORK_ERROR_MESSAGE, setApiAuthTokens } from '../services/api/client';
 import { listExercises } from '../services/api/exercises';
 import {
   listFatigueHistory,
@@ -187,6 +187,9 @@ export function AppStateProvider({ children }) {
     const [themeMode, setThemeMode] = useState('dark');
     const [workoutPreferences, setWorkoutPreferences] = useState(defaultWorkoutPreferences);
     const [isHydrating, setIsHydrating] = useState(true);
+    // Set when start-up couldn't reach the server; the person stays signed in.
+    const [startupError, setStartupError] = useState(null);
+    const [startupAttempt, setStartupAttempt] = useState(0);
     const [isBusy, setIsBusy] = useState(false);
     const [latestError, setLatestError] = useState(null);
     const [currentSession, setCurrentSession] = useState(null);
@@ -450,6 +453,10 @@ export function AppStateProvider({ children }) {
         let cancelled = false;
 
         const hydrateStoredState = async () => {
+            if (startupAttempt > 0) {
+                setIsHydrating(true);
+                setStartupError(null);
+            }
             try {
                 const [storedThemeMode, storedTokens] = await Promise.all([
                     loadStoredThemeMode(),
@@ -493,12 +500,21 @@ export function AppStateProvider({ children }) {
                 await applyAuthenticatedUser(user);
                 await Promise.all([loadHistory(), loadBodyMetrics(), loadEntitlements()]);
                 setLatestError(null);
-            } catch {
-                if (!cancelled) {
-                    setTokensEverywhere(null);
-                    setAuthUser(null);
-                    resetUserScopedState();
+            } catch (error) {
+                if (cancelled) {
+                    return;
                 }
+                const status = Number(error?.status);
+                if (status === 0 || status >= 500) {
+                    // No connection or a server problem: keep the saved sign-in
+                    // and offer Try again, instead of signing the person out.
+                    setAuthUser(null);
+                    setStartupError(error?.message || NETWORK_ERROR_MESSAGE);
+                    return;
+                }
+                setTokensEverywhere(null);
+                setAuthUser(null);
+                resetUserScopedState();
             } finally {
                 if (!cancelled) {
                     setIsHydrating(false);
@@ -512,7 +528,7 @@ export function AppStateProvider({ children }) {
             cancelled = true;
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [startupAttempt]);
 
     const login = async (input, optionalPassword) => {
         const email = typeof input === 'string' ? input : input?.email;
@@ -1074,6 +1090,8 @@ export function AppStateProvider({ children }) {
         authTokens,
         profile,
         isHydrating,
+        startupError,
+        retryStartup: () => setStartupAttempt((attempt) => attempt + 1),
         // Body-profile onboarding only makes sense for clients who work out.
         needsOnboarding: Boolean(authUser) && isClientRole && !profile,
         goals,

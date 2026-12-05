@@ -1,5 +1,10 @@
 import { buildWsUrl } from '../api/config';
 
+// On a slow connection the socket can hang for a long time before failing.
+const CONNECT_TIMEOUT_MS = 15000;
+export const LIVE_TIMEOUT_MESSAGE = "The server didn't answer. Check your internet, then press Play again.";
+const LIVE_DROPPED_MESSAGE = 'Lost the connection to the server. Press Play to carry on.';
+
 export function createLiveSessionSocket({
   accessToken,
   onMetrics,
@@ -10,6 +15,17 @@ export function createLiveSessionSocket({
 }) {
   let socket = null;
   let opened = false;
+  let closedByApp = false;
+  let failed = false;
+
+  // Report a dropped connection once, not once per error and close event.
+  const reportDropped = () => {
+    if (failed || closedByApp) {
+      return;
+    }
+    failed = true;
+    onError?.(LIVE_DROPPED_MESSAGE);
+  };
 
   const connect = () =>
     new Promise((resolve, reject) => {
@@ -21,17 +37,27 @@ export function createLiveSessionSocket({
         return;
       }
 
+      const timer = setTimeout(() => {
+        if (!opened) {
+          closedByApp = true;
+          socket?.close();
+          reject(new Error(LIVE_TIMEOUT_MESSAGE));
+        }
+      }, CONNECT_TIMEOUT_MS);
+
       socket.onopen = () => {
+        clearTimeout(timer);
         opened = true;
         resolve();
       };
 
       socket.onerror = () => {
         if (!opened) {
-          reject(new Error('Unable to connect to live workout websocket.'));
+          clearTimeout(timer);
+          reject(new Error("Couldn't reach the server. Check your internet, then press Play again."));
           return;
         }
-        onError?.('Live workout websocket error.');
+        reportDropped();
       };
 
       socket.onmessage = (event) => {
@@ -63,8 +89,11 @@ export function createLiveSessionSocket({
 
       socket.onclose = () => {
         if (!opened) {
-          reject(new Error('Live websocket closed during setup.'));
+          clearTimeout(timer);
+          reject(new Error("Couldn't reach the server. Check your internet, then press Play again."));
+          return;
         }
+        reportDropped();
       };
     });
 
@@ -80,6 +109,7 @@ export function createLiveSessionSocket({
   };
 
   const close = () => {
+    closedByApp = true;
     if (socket && socket.readyState <= WebSocket.OPEN) {
       socket.close();
     }
