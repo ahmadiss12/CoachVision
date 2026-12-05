@@ -25,6 +25,8 @@ code), but test the APK before release.
 Tick each one. If something fails, write down the screen and what happened.
 
 ### Camera and counting
+- [ ] First live workout on a new install: the screen shows "Downloading the AI" with a progress bar (about 17 MB, once). Play stays off until it's ready. The next live workout says "Ready, press Play" within a few seconds.
+- [ ] Turn off Wi-Fi and data during that first download: after about 30 seconds it says the download stopped, with Try again.
 - [ ] Squat: stand with your whole body in view and do 5 reps. The count matches.
 - [ ] Push-up: 5 reps, phone on the floor to the side. The count matches.
 - [ ] Plank: hold for 20 seconds. The timer counts while you hold and stops when you drop.
@@ -51,7 +53,7 @@ Tick each one. If something fails, write down the screen and what happened.
 ### Everyday use
 - [ ] Sign up, log out, log in.
 - [ ] Forgot password: the reset email arrives. This only works if Render has `EMAIL_PROVIDER` set to `resend` or `brevo`, with `EMAIL_FROM` and the API key. If no email comes, set those first.
-- [ ] Turn on airplane mode and open the app. It shows a clear "no connection" message.
+- [ ] Turn on airplane mode and open the app. It shows "Can't reach CoachVision" with Try again, and you're still signed in afterwards.
 - [ ] Leave the app closed for 30 minutes, then open it. It opens in a few seconds (the keep-awake job stops the server sleeping).
 - [ ] Delete account from Settings works and you can't log in after.
 
