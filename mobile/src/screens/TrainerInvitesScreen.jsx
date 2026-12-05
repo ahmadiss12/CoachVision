@@ -103,7 +103,7 @@ export function TrainerInvitesScreen() {
         ]);
     };
 
-    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView edges={['top', 'left', 'right']} role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.container}>
         <ScreenHeader
           icon="mail-open-outline"

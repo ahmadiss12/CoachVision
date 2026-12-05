@@ -1,10 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
 export default function TabsLayout() {
     const { themeMode, userRole } = useAppState();
     const colors = getThemeColors(themeMode);
+    // Android draws the app behind its back/home buttons (edge-to-edge), so the
+    // tab bar must add their height itself; a fixed height put the tabs under them.
+    // The tab screens leave out the bottom edge for the same reason.
+    const insets = useSafeAreaInsets();
     const isClient = userRole === 'client';
     const isTrainer = userRole === 'trainer';
     const isAdmin = userRole === 'admin';
@@ -13,8 +18,8 @@ export default function TabsLayout() {
             tabBarStyle: {
                 backgroundColor: colors.surface,
                 borderTopColor: colors.border,
-                height: 68,
-                paddingBottom: 8,
+                height: 68 + insets.bottom,
+                paddingBottom: 8 + insets.bottom,
                 paddingTop: 8,
             },
             tabBarActiveTintColor: colors.brandAlt,

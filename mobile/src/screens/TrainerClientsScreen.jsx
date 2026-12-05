@@ -90,7 +90,7 @@ export function TrainerClientsScreen() {
         ? 'No active clients'
         : `${clients.length} active ${clients.length === 1 ? 'client' : 'clients'}${quietCount > 0 ? ` · ${quietCount} without a workout this week` : ''}`;
 
-    return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView edges={['top', 'left', 'right']} role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.container}>
         <ScreenHeader
           icon="people-outline"

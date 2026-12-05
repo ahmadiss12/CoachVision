@@ -41,7 +41,7 @@ export function TrainerProgramsScreen() {
         }, [refresh]),
     );
 
-    return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    return (<SafeAreaView edges={['top', 'left', 'right']} style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.container}>
         <ScreenHeader
           icon="reader-outline"
