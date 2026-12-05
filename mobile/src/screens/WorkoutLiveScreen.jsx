@@ -14,7 +14,8 @@ import * as Speech from 'expo-speech';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { createMockWorkoutStream } from '../services/mock-workout-stream';
-import { createLiveSessionSocket } from '../services/ws/live-session';
+import { createLiveSessionSocket, LIVE_TIMEOUT_MESSAGE } from '../services/ws/live-session';
+import { POSE_AI_BASE_URL, POSE_AI_LOADER_JS } from '../services/pose-ai-loader';
 import { getExerciseMetadata } from '../constants/exercise-metadata';
 import { useAppState, useLiveMetrics } from '../state/app-state';
 import { colors, getThemeColors } from '../theme/colors';
@@ -128,7 +129,6 @@ const POSE_WEBVIEW_HTML = String.raw`<!doctype html>
   <link rel="preconnect" href="https://storage.googleapis.com" crossorigin />
   <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
   <link rel="dns-prefetch" href="https://storage.googleapis.com" />
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35" />
   <style>
     html {
       height: 100%;
@@ -171,39 +171,19 @@ const POSE_WEBVIEW_HTML = String.raw`<!doctype html>
     #overlay {
       pointer-events: none;
     }
-    #status {
-      position: fixed;
-      left: 50%;
-      top: 50%;
-      transform: translate(-50%, -50%);
-      max-width: 78vw;
-      padding: 10px 12px;
-      border-radius: 8px;
-      color: white;
-      background: rgba(0, 0, 0, 0.72);
-      font-size: 13px;
-      font-weight: 700;
-      text-align: center;
-      transition: opacity 240ms ease;
-    }
   </style>
 </head>
 <body>
   <div id="stage">
     <video id="video" autoplay playsinline muted></video>
     <canvas id="overlay"></canvas>
-    <div id="status">Loading camera and AI...</div>
   </div>
 
+  <script>${POSE_AI_LOADER_JS}</script>
   <script type="module">
-    import {
-      FilesetResolver,
-      PoseLandmarker
-    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35";
-
-    const MODEL_URL =
-      "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task";
-    const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm";
+    // Replaced before the page loads: CPU on Android, where it is faster on
+    // mid-range phones and leaves the graphics chip free to draw the screen.
+    const PREFERRED_DELEGATE = "__AI_DELEGATE__";
     const DETECT_INTERVAL_MS = 50;
     const POST_INTERVAL_MS = 60;
     const MIN_VISIBILITY = 0.35;
@@ -238,7 +218,6 @@ const POSE_WEBVIEW_HTML = String.raw`<!doctype html>
     const video = document.getElementById("video");
     const canvas = document.getElementById("overlay");
     const stage = document.getElementById("stage");
-    const status = document.getElementById("status");
     const ctx = canvas.getContext("2d");
     let canvasCssWidth = 1;
     let canvasCssHeight = 1;
@@ -396,7 +375,6 @@ const POSE_WEBVIEW_HTML = String.raw`<!doctype html>
     }
 
     async function startCamera() {
-      status.textContent = "Opening camera...";
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         throw new Error("Camera API is not available in this WebView.");
       }
@@ -419,20 +397,32 @@ const POSE_WEBVIEW_HTML = String.raw`<!doctype html>
     }
 
     async function startModel() {
-      status.textContent = "Loading on-device AI...";
-      const vision = await FilesetResolver.forVisionTasks(WASM_URL);
-      landmarker = await PoseLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: MODEL_URL,
-          delegate: "GPU"
-        },
-        runningMode: "VIDEO",
-        numPoses: 1,
-        minPoseDetectionConfidence: 0.5,
-        minPosePresenceConfidence: 0.5,
-        minTrackingConfidence: 0.5
+      post({ type: "aiStatus", phase: "loading" });
+      let lastProgressAt = 0;
+      const files = await window.CoachVisionAi.getFiles((done, total, fromNetwork) => {
+        const now = Date.now();
+        if (!fromNetwork || (now - lastProgressAt < 400 && done < total)) {
+          return;
+        }
+        lastProgressAt = now;
+        post({ type: "aiStatus", phase: "downloading", done, total });
       });
-      post({ type: "modelReady" });
+      post({ type: "aiStatus", phase: "starting" });
+      let created = null;
+      try {
+        created = await window.CoachVisionAi.createLandmarker(files, PREFERRED_DELEGATE);
+      } catch (error) {
+        // The saved files may be damaged: drop them so a retry downloads fresh copies.
+        await window.CoachVisionAi.clearFiles();
+        error.code = "failed";
+        throw error;
+      }
+      landmarker = created.landmarker;
+      post({ type: "modelReady", delegate: created.delegate });
+    }
+
+    function errorText(error) {
+      return error && error.message ? error.message : String(error);
     }
 
     function runPoseLoop(now) {
@@ -495,19 +485,21 @@ const POSE_WEBVIEW_HTML = String.raw`<!doctype html>
     }
 
     async function boot() {
+      fitCanvas();
+      // Camera and AI start together; each reports its own problem.
+      const camera = startCamera().catch((error) => {
+        post({ type: "webError", message: errorText(error) });
+        throw error;
+      });
+      const model = startModel().catch((error) => {
+        post({ type: "aiError", code: (error && error.code) || "failed", message: errorText(error) });
+        throw error;
+      });
       try {
-        fitCanvas();
-        status.textContent = "Opening camera and loading AI...";
-        await Promise.all([startCamera(), startModel()]);
-        status.textContent = "On-device AI ready";
-        setTimeout(() => {
-          status.style.opacity = "0";
-        }, 650);
+        await Promise.all([camera, model]);
         requestAnimationFrame(runPoseLoop);
-      } catch (error) {
-        const message = error && error.message ? error.message : String(error);
-        status.textContent = message;
-        post({ type: "webError", message });
+      } catch {
+        // Already reported above.
       }
     }
 
@@ -540,9 +532,18 @@ const CHIP_TONES = {
 };
 
 /** The one status chip: what is happening now, in plain words. */
-function getStatusChip({ liveStatus, webStatus, formTone, isRunning, cameraReady }) {
+function getStatusChip({ liveStatus, webStatus, formTone, isRunning, cameraReady, ai, aiReady }) {
     if (webStatus === 'error' && !cameraReady) {
         return { text: 'Camera problem', ...CHIP_TONES.danger };
+    }
+    if (cameraReady && !aiReady) {
+        if (ai.phase === 'error') {
+            return { text: "AI didn't load", ...CHIP_TONES.danger };
+        }
+        if (ai.phase === 'downloading' && ai.total > 0) {
+            return { text: `Downloading AI ${Math.floor((ai.done / ai.total) * 100)}%`, ...CHIP_TONES.wait };
+        }
+        return { text: 'Getting the AI ready…', ...CHIP_TONES.wait };
     }
     if (liveStatus === 'error') {
         return { text: 'Connection problem', ...CHIP_TONES.danger };
@@ -604,6 +605,64 @@ function LiveTopHud({ exerciseName, difficulty, chip }) {
     );
 }
 
+const AI_ERROR_TEXT = {
+    stalled: 'The download stopped. Check your internet, then try again. Finished parts are kept.',
+    offline: "Couldn't reach the internet. Connect, then try again. The AI only downloads once.",
+    failed: "The AI couldn't start on this phone. Try again.",
+};
+
+function formatMb(bytes) {
+    return (Number(bytes) / 1e6).toFixed(1);
+}
+
+/** Shown once the camera is on but the AI isn't ready yet, or failed. */
+function AiStatusOverlay({ ai, onRetry }) {
+    const isError = ai.phase === 'error';
+    const isDownloading = ai.phase === 'downloading' && ai.total > 0;
+    const pct = isDownloading ? Math.max(2, Math.min(100, Math.round((ai.done / ai.total) * 100))) : 0;
+    const title = isError
+        ? "The AI didn't load"
+        : isDownloading ? 'Downloading the AI' : 'Getting the AI ready';
+    const detail = isError
+        ? (AI_ERROR_TEXT[ai.code] ?? AI_ERROR_TEXT.failed)
+        : isDownloading
+            ? `${formatMb(ai.done)} of ${formatMb(ai.total)} MB. First time only: after this, workouts start straight away.`
+            : 'This takes a second.';
+    return (
+      <View pointerEvents="box-none" style={styles.cameraStatusWrap}>
+        <View
+          style={[styles.cameraStatusCard, styles.aiStatusCard]}
+          accessible={!isError}
+          accessibilityLabel={isError ? undefined : `${title}. ${detail}`}
+          accessibilityLiveRegion="polite"
+        >
+          <Ionicons
+            name={isError ? 'alert-circle-outline' : isDownloading ? 'cloud-download-outline' : 'hourglass-outline'}
+            size={22}
+            color={isError ? '#fca5a5' : '#bae6fd'}
+          />
+          <Text style={styles.cameraStatusTitle}>{title}</Text>
+          <Text style={styles.cameraStatusText}>{detail}</Text>
+          {isDownloading ? (
+            <View style={styles.aiProgressTrack}>
+              <View style={[styles.aiProgressFill, { width: `${pct}%` }]} />
+            </View>
+          ) : null}
+          {isError ? (
+            <Pressable
+              onPress={onRetry}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.aiRetryButton, pressed && { opacity: 0.8 }]}
+            >
+              <Ionicons name="refresh" size={16} color="#04222B" />
+              <Text style={styles.aiRetryText}>Try again</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+    );
+}
+
 function CameraStatusOverlay({ webStatus, cameraReady }) {
     if (cameraReady || webStatus === 'camera' || webStatus === 'ready') {
         return null;
@@ -646,10 +705,15 @@ export function WorkoutLiveScreen() {
     const formToneRef = useRef('idle');
     const latestEndedSummaryRef = useRef(null);
     const pendingEndResolveRef = useRef(null);
+    const startTimerRef = useRef(null);
     const [isRunning, setIsRunning] = useState(false);
     const [isDemoMode, setIsDemoMode] = useState(false);
     const [liveStatus, setLiveStatus] = useState('idle');
     const [webStatus, setWebStatus] = useState('loading');
+    // The on-device AI: loading | downloading | starting | ready | error.
+    const [ai, setAi] = useState({ phase: 'loading', done: 0, total: 0, code: null });
+    // Changing the key reloads the camera page, for "Try again".
+    const [webViewKey, setWebViewKey] = useState(0);
     const [isLeaveOpen, setIsLeaveOpen] = useState(false);
     const [isEnding, setIsEnding] = useState(false);
     const {
@@ -697,7 +761,19 @@ export function WorkoutLiveScreen() {
     const shouldForceMock = process.env.EXPO_PUBLIC_USE_MOCK_STREAM === 'true';
     // The mock-stream build has no real camera feed, so count the camera as ready.
     const cameraReady = shouldForceMock || webStatus === 'camera' || webStatus === 'ready';
-    const chip = getStatusChip({ liveStatus, webStatus, formTone, isRunning, cameraReady });
+    const aiReady = shouldForceMock || ai.phase === 'ready';
+    const isConnecting = liveStatus === 'connecting';
+    const chip = getStatusChip({ liveStatus, webStatus, formTone, isRunning, cameraReady, ai, aiReady });
+    const poseHtml = useMemo(
+        () => POSE_WEBVIEW_HTML.replace('__AI_DELEGATE__', Platform.OS === 'android' ? 'CPU' : 'GPU'),
+        [],
+    );
+    const retryAi = () => {
+        setAi({ phase: 'loading', done: 0, total: 0, code: null });
+        setWebStatus('loading');
+        clearError();
+        setWebViewKey((key) => key + 1);
+    };
 
     useEffect(() => {
         isRunningRef.current = isRunning;
@@ -717,6 +793,7 @@ export function WorkoutLiveScreen() {
     }, [formTone]);
 
     useEffect(() => () => {
+        clearTimeout(startTimerRef.current);
         streamRef.current?.stop();
         wsRef.current?.close();
         Speech.stop();
@@ -832,8 +909,14 @@ export function WorkoutLiveScreen() {
             case 'cameraReady':
                 setWebStatus('camera');
                 break;
+            case 'aiStatus':
+                setAi({ phase: payload.phase, done: Number(payload.done) || 0, total: Number(payload.total) || 0, code: null });
+                break;
             case 'modelReady':
-                setWebStatus('ready');
+                setAi({ phase: 'ready', done: 0, total: 0, code: null });
+                break;
+            case 'aiError':
+                setAi({ phase: 'error', done: 0, total: 0, code: payload.code || 'failed' });
                 break;
             case 'pose':
                 setWebStatus('ready');
@@ -874,9 +957,15 @@ export function WorkoutLiveScreen() {
             return;
         }
 
+        // Restart: drop the previous connection instead of leaving it open.
+        wsRef.current?.close();
+        wsRef.current = null;
+        clearTimeout(startTimerRef.current);
+
         const liveSocket = createLiveSessionSocket({
             accessToken: authTokens.accessToken,
             onStarted: () => {
+                clearTimeout(startTimerRef.current);
                 setIsDemoMode(false);
                 setLiveStatus('live');
                 setIsRunning(true);
@@ -952,6 +1041,14 @@ export function WorkoutLiveScreen() {
             if (!sent) {
                 throw new Error('Unable to initialize live workout.');
             }
+            // Connected but the server never confirms: don't stay on "Connecting…".
+            startTimerRef.current = setTimeout(() => {
+                if (wsRef.current === liveSocket) {
+                    wsRef.current = null;
+                    liveSocket.close();
+                    handleLiveError(LIVE_TIMEOUT_MESSAGE);
+                }
+            }, 15000);
         } catch (error) {
             wsRef.current = null;
             liveSocket.close();
@@ -1062,7 +1159,8 @@ export function WorkoutLiveScreen() {
         <WebView
           ref={webViewRef}
           style={styles.webView}
-          source={{ html: POSE_WEBVIEW_HTML, baseUrl: 'https://coachvision.local' }}
+          key={webViewKey}
+          source={{ html: poseHtml, baseUrl: POSE_AI_BASE_URL }}
           originWhitelist={['*']}
           javaScriptEnabled
           domStorageEnabled
@@ -1111,6 +1209,7 @@ export function WorkoutLiveScreen() {
           </View>
 
           <CameraStatusOverlay webStatus={webStatus} cameraReady={cameraReady} />
+          {cameraReady && !aiReady ? <AiStatusOverlay ai={ai} onRetry={retryAi} /> : null}
 
           <View pointerEvents="box-none" style={styles.bottomOverlay}>
             <View style={[styles.bottomPanel, { borderColor: toneMeta.border }]}>
@@ -1167,9 +1266,16 @@ export function WorkoutLiveScreen() {
               {latestError ? <Text style={styles.errorText} numberOfLines={2}>{latestError}</Text> : null}
 
               <View style={styles.controls}>
-                <Pressable style={styles.controlButton} onPress={start} accessibilityRole="button">
-                  <Ionicons name={isRunning ? 'refresh' : 'play'} size={16} color={colors.textPrimary} />
-                  <Text style={styles.controlText}>{isRunning ? 'Restart' : 'Play'}</Text>
+                <Pressable
+                  style={[styles.controlButton, (!aiReady || isConnecting) && styles.controlButtonDisabled]}
+                  onPress={start}
+                  disabled={!aiReady || isConnecting}
+                  accessibilityRole="button"
+                  accessibilityLabel={isConnecting ? 'Connecting' : isRunning ? 'Restart' : 'Play'}
+                  accessibilityState={{ disabled: !aiReady || isConnecting, busy: isConnecting }}
+                >
+                  <Ionicons name={isConnecting ? 'hourglass-outline' : isRunning ? 'refresh' : 'play'} size={16} color={colors.textPrimary} />
+                  <Text style={styles.controlText}>{isConnecting ? 'Connecting…' : isRunning ? 'Restart' : 'Play'}</Text>
                 </Pressable>
                 <Pressable
                   style={[styles.controlButton, !isRunning && styles.controlButtonDisabled]}
@@ -1339,6 +1445,26 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         gap: 5,
     },
+    aiStatusCard: { maxWidth: 300, paddingVertical: 14, gap: 8 },
+    aiProgressTrack: {
+        alignSelf: 'stretch',
+        height: 6,
+        borderRadius: 3,
+        backgroundColor: 'rgba(255,255,255,0.18)',
+        overflow: 'hidden',
+    },
+    aiProgressFill: { height: 6, borderRadius: 3, backgroundColor: '#38bdf8' },
+    aiRetryButton: {
+        marginTop: 4,
+        minHeight: 44,
+        paddingHorizontal: 18,
+        borderRadius: 8,
+        backgroundColor: '#2DD4BF',
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+    },
+    aiRetryText: { color: '#04222B', fontSize: 14, fontWeight: '900' },
     cameraStatusTitle: {
         color: '#fff',
         fontSize: 14,

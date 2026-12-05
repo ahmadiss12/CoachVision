@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AiPrefetch } from '../components/AiPrefetch';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { getExerciseMetadata, supportsExternalLoad } from '../constants/exercise-metadata';
@@ -622,6 +623,7 @@ export function WorkoutSetupScreen() {
           <PrimaryButton icon="videocam-outline" title="Start live session" onPress={begin}/>
         </View>
         </>)}
+      <AiPrefetch />
     </SafeAreaView>);
 }
 const styles = StyleSheet.create({
