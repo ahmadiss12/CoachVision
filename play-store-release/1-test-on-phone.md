@@ -39,7 +39,8 @@ Tick each one. If something fails, write down the screen and what happened.
 
 ### Android back button
 - [ ] From every main screen, back goes to the screen you came from.
-- [ ] During a live workout, press back. Today it leaves straight away without asking. Note whether the set you were doing is lost. If it is, tell me and I'll add an "End workout?" question.
+- [ ] During a live workout, after pressing Play, press back. It asks "End workout?". Check that Keep going carries on counting, Save and finish shows the summary, and Leave without saving adds nothing to History.
+- [ ] Before pressing Play, back leaves straight away without asking.
 - [ ] On Home, back closes the app; it does not log you out.
 
 ### Accessibility
