@@ -25,7 +25,8 @@ export default function AppLayout() {
       <Stack.Screen name="goals"/>
       <Stack.Screen name="body-progress"/>
       <Stack.Screen name="workout-setup"/>
-      <Stack.Screen name="workout-live"/>
+      {/* No swipe-back mid-workout: the screen asks before leaving. */}
+      <Stack.Screen name="workout-live" options={{ gestureEnabled: false }}/>
       <Stack.Screen name="session-summary"/>
       <Stack.Screen name="history"/>
       <Stack.Screen name="client-sessions"/>
