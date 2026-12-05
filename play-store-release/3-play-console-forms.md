@@ -42,22 +42,24 @@ will write to it.
 
 ## Reviewer account (App access)
 
-The reviewer needs a working login on the live server.
+The reviewer account is already on the live server, with a profile, goals,
+six weeks of body progress and four workouts:
 
-1. In the installed app (live server), create a new client account, for
-   example `reviewer.coachvision@gmail.com` (any email you control) with a
-   strong password.
-2. Finish onboarding and do 1 or 2 short workouts, so Home and History
-   have data.
-3. In App access, add:
-   - Username: the email above
-   - Password: the password
-   - Instructions:
-     "Sign in with the details above. To try a workout, open Workout, pick
-     Squat, press Start live session, and stand with your whole body in
-     the camera view. The camera video stays on the phone and is never
-     uploaded. The first request after a quiet period can take up to a
-     minute while the server starts."
-4. Don't change this password while the app is in review.
+- Email: `coachvision@example.com` (`example.com` is reserved, so the
+  address can never belong to anyone else)
+- Password: in `play-store-release/reviewer-login.txt` on your Mac. That file
+  is not in git because the repo is public.
+
+In App access, add:
+- Username: the email above
+- Password: the password
+- Instructions:
+  "Sign in with the details above. To try a workout, open Workout, pick
+  Squat, press Start live session, and stand with your whole body in
+  the camera view. The camera video stays on the phone and is never
+  uploaded."
+
+Don't change this password while the app is in review. Use the same account
+for the store screenshots, so they show real-looking data and not your name.
 
 Don't use your own account or an admin account for this.

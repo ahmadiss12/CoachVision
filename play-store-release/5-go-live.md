@@ -42,7 +42,7 @@ days (Play Console > Quality > Android vitals), raise it to 100%.
 
 ## After launch
 
-- Keep the server awake (see README) so new users don't wait a minute on first open.
+- Check the keep-awake job still runs (repo > Actions > Keep API awake), so new users don't wait a minute on first open.
 - Check Android vitals and reviews every week.
 - Before you turn on paid plans (`subscription-plans` branch), set up Google
   Play Billing and a payments profile in Play Console.

@@ -31,21 +31,22 @@ it worked.
 - **New screenshots.** The 8 in `store-assets/screenshots/` were taken
   before the UX fixes and show old screens, such as "Workout setup". Take
   new ones on the phone during step 1 (see that file).
-- **A reviewer account.** Google signs in to check the app, so it needs a
-  working email and password. See step 3, "App access".
+- **The reviewer login in Play Console.** The account exists (see step 3,
+  "App access"); paste its email and password into the App access form.
 - **The promo video link** (optional). See `store-assets/store-listing.md`.
 - **The Play upload key file** (`play-service-account.json`), only if you
   want `eas submit` to upload for you. See step 2.
 
 ## Two things to know before you start
 
-1. **The server sleeps.** The API runs on Render's free plan. After about
-   15 minutes with no use it goes to sleep, and the first request then takes
-   about a minute. On 4 Dec 2026 the first call took more than 60 seconds,
-   then 0.2 seconds after that. Google's reviewer or a tester may see a
-   loading screen or an error on first open. Before review starts, either
-   open the app yourself first, or move the API to a paid Render plan
-   (about $7 a month) so it never sleeps.
+1. **The server is kept awake.** The API runs on Render's free plan, which
+   sleeps after about 15 minutes with no use, so the next request waits about
+   a minute. A GitHub job (`.github/workflows/keep-awake.yml`) calls it every
+   5 minutes so it stays awake. One service running all month fits in
+   Render's 750 free hours, as long as no other free Render service runs too.
+   GitHub turns scheduled jobs off after 60 days with no commits; if the first
+   open is slow again, check the repo's Actions tab. The $7/month Render plan
+   removes the need for it.
 2. **New personal developer accounts must run a closed test** with at least
    12 testers for 14 days in a row before Google lets you publish to
    everyone. Plan for about 3 weeks from first upload to public release.

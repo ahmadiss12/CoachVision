@@ -41,3 +41,6 @@ Thumbs.db
 # never needed in the repo, and video files bloat clone size permanently.
 play-store-release/store-assets/*.mp4
 play-store-release/store-assets/*.mov
+
+# Reviewer login for Play Console (the repo is public)
+play-store-release/reviewer-login.txt
