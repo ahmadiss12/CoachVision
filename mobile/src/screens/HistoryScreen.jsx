@@ -1,7 +1,8 @@
+import { showMessage } from '@/src/services/dialogs';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -76,11 +77,11 @@ export function HistoryScreen() {
         setIsExporting(true);
         try {
             const result = await exportDailyReportPdf();
-            if (!result.shared) {
-                Alert.alert('PDF created', 'Sharing is not available on this device.');
+            if (!result.printRequested && !result.shared) {
+                showMessage('PDF created', 'Sharing is not available on this device.');
             }
         } catch (error) {
-            Alert.alert('Export failed', error?.message || 'Unable to create the daily coach report.');
+            showMessage('Export failed', error?.message || 'Unable to create the daily coach report.');
         } finally {
             setIsExporting(false);
         }

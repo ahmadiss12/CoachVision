@@ -1,10 +1,11 @@
+import { showMessage } from '@/src/services/dialogs';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { MetricTile } from '@/src/components/MetricTile';
@@ -41,11 +42,11 @@ export function ProfileScreen() {
             );
             const saved = await updateProfileAvatar(`data:image/jpeg;base64,${small.base64}`);
             if (!saved.ok) {
-                Alert.alert("Couldn't save your photo", saved.message);
+                showMessage("Couldn't save your photo", saved.message);
             }
         }
         catch {
-            Alert.alert("Couldn't use this photo", 'Try a different photo.');
+            showMessage("Couldn't use this photo", 'Try a different photo.');
         }
         finally {
             setIsSavingPhoto(false);
