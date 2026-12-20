@@ -1,7 +1,8 @@
+import { confirmAction, showMessage } from '@/src/services/dialogs';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useState } from 'react';
-import { Alert, FlatList, Platform, Pressable, RefreshControl, Share, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { FlatList, Platform, Pressable, RefreshControl, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -33,7 +34,9 @@ export function TrainerInvitesScreen() {
     const { themeMode, ensureFreshAccessToken } = useAppState();
     const colors = getThemeColors(themeMode);
     const [invites, setInvites] = useState([]);
-    const [isLoading, setIsLoading] = useState(false);
+    const [isLoading, setIsLoading] = useState(true);
+    const latestRequest = useRef(0);
+    const [loadError, setLoadError] = useState(null);
     const [isCreating, setIsCreating] = useState(false);
 
     const statusColors = {
@@ -44,19 +47,19 @@ export function TrainerInvitesScreen() {
     };
 
     const refresh = useCallback(async () => {
+        const request = ++latestRequest.current;
         setIsLoading(true);
+        setLoadError(null);
         try {
-            setInvites(await listInvites());
-        } catch (err) {
-            if (err?.status === 401 && (await ensureFreshAccessToken())) {
-                try {
-                    setInvites(await listInvites());
-                } catch {
-                    // surfaced by empty state
-                }
-            }
+            const rows = await listInvites().catch(async (error) => {
+                if (error?.status !== 401 || !(await ensureFreshAccessToken())) throw error;
+                return listInvites();
+            });
+            if (request === latestRequest.current) setInvites(rows);
+        } catch (error) {
+            if (request === latestRequest.current) setLoadError(error?.message || 'Could not load invites.');
         } finally {
-            setIsLoading(false);
+            if (request === latestRequest.current) setIsLoading(false);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
@@ -73,8 +76,13 @@ export function TrainerInvitesScreen() {
             await Share.share({
                 message: inviteShareMessage(token),
             });
-        } catch {
-            // user cancelled share sheet
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            if (Platform.OS === 'web') {
+                window.prompt('Copy this invite code and send it to your client.', token);
+            } else {
+                showMessage('Could not share invite', 'Press and hold the code to copy it.');
+            }
         }
     };
 
@@ -83,33 +91,27 @@ export function TrainerInvitesScreen() {
         try {
             const invite = await createInvite({});
             await refresh();
-            shareCode(invite.token);
+            if (Platform.OS !== 'web') shareCode(invite.token);
         } catch (err) {
             if (alertIfPlanRequired(err, router)) {
                 return;
             }
-            Alert.alert('Failed', err?.message || 'Could not create an invite.');
+            showMessage('Failed', err?.message || 'Could not create an invite.');
         } finally {
             setIsCreating(false);
         }
     };
 
     const handleRevoke = (invite) => {
-        Alert.alert('Revoke invite', 'This code will stop working immediately.', [
-            { text: 'Cancel', style: 'cancel' },
-            {
-                text: 'Revoke',
-                style: 'destructive',
-                onPress: async () => {
-                    try {
-                        await revokeInvite(invite.id);
-                        refresh();
-                    } catch (err) {
-                        Alert.alert('Failed', err?.message || 'Could not revoke the invite.');
-                    }
-                },
-            },
-        ]);
+        confirmAction('Revoke invite', `Code ${invite.token} will stop working immediately.`, 'Revoke', async () => {
+            try {
+                await revokeInvite(invite.id);
+                setInvites((rows) => rows.filter((row) => row.id !== invite.id));
+                await refresh();
+            } catch (error) {
+                showMessage('Could not revoke invite', error?.message || 'Try again.');
+            }
+        });
     };
 
     return (<SafeAreaView edges={['top', 'left', 'right']} role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
@@ -125,7 +127,13 @@ export function TrainerInvitesScreen() {
           onPress={handleCreate}
           disabled={isCreating}
         />
-        {invites.length === 0 && !isLoading ? (
+        {loadError ? (
+          <Card style={styles.emptyCard}>
+            <Text accessibilityRole="alert" style={[styles.empty, { color: colors.danger }]}>{loadError}</Text>
+            <PrimaryButton title="Try again" icon="refresh-outline" variant="secondary" onPress={refresh}/>
+          </Card>
+        ) : null}
+        {invites.length === 0 && !isLoading && !loadError ? (
           <Card style={styles.emptyCard}>
             <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceAlt }]}>
               <Ionicons name="mail-outline" size={28} color={colors.textSecondary} />

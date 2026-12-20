@@ -1,4 +1,4 @@
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { isPlanRequiredError } from './plan-access';
 
 /**
@@ -8,6 +8,10 @@ import { isPlanRequiredError } from './plan-access';
 export function alertIfPlanRequired(error, router) {
   if (!isPlanRequiredError(error)) {
     return false;
+  }
+  if (Platform.OS === 'web') {
+    if (window.confirm(`${error.message}\n\nSee plans?`)) router.push('/(app)/plans');
+    return true;
   }
   Alert.alert('Not included in your plan', error.message, [
     { text: 'Not now', style: 'cancel' },

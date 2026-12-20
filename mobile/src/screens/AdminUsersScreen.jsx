@@ -1,6 +1,7 @@
+import { confirmAction, showMessage } from '@/src/services/dialogs';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, FlatList, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -15,28 +16,6 @@ const ROLES = [
     { id: 'trainer', label: 'Trainer' },
     { id: 'admin', label: 'Admin' },
 ];
-
-// Alert.alert does nothing on web, so confirm there with the browser dialog.
-function confirmAction(title, message, actionText, onConfirm) {
-    if (Platform.OS === 'web') {
-        if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) {
-            onConfirm();
-        }
-        return;
-    }
-    Alert.alert(title, message, [
-        { text: 'Cancel', style: 'cancel' },
-        { text: actionText, style: 'destructive', onPress: onConfirm },
-    ]);
-}
-
-function showProblem(title, message) {
-    if (Platform.OS === 'web') {
-        if (typeof window !== 'undefined') window.alert(`${title}\n\n${message}`);
-        return;
-    }
-    Alert.alert(title, message);
-}
 
 const ROLE_ICONS = {
     client: 'fitness-outline',
@@ -114,7 +93,7 @@ export function AdminUsersScreen() {
             setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
             withAuthRetry(() => getPlatformStats()).then(setStats).catch(() => undefined);
         } catch (err) {
-            showProblem('Could not change the role', err?.message || 'Please try again.');
+            showMessage('Could not change the role', err?.message || 'Please try again.');
         }
     };
 
@@ -149,7 +128,7 @@ export function AdminUsersScreen() {
                     setOpenId(null);
                     withAuthRetry(() => getPlatformStats()).then(setStats).catch(() => undefined);
                 } catch (err) {
-                    showProblem('Could not delete the user', err?.message || 'Please try again.');
+                    showMessage('Could not delete the user', err?.message || 'Please try again.');
                 }
             },
         );

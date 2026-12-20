@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
@@ -18,22 +18,24 @@ export function TrainerProgramsScreen() {
     const { limits, planForHigherLimit } = usePlan();
     const colors = getThemeColors(themeMode);
     const [programs, setPrograms] = useState([]);
-    const [isLoading, setIsLoading] = useState(false);
+    const [isLoading, setIsLoading] = useState(true);
+    const latestRequest = useRef(0);
+    const [loadError, setLoadError] = useState(null);
 
     const refresh = useCallback(async () => {
+        const request = ++latestRequest.current;
         setIsLoading(true);
+        setLoadError(null);
         try {
-            setPrograms(await listPrograms());
-        } catch (err) {
-            if (err?.status === 401 && (await ensureFreshAccessToken())) {
-                try {
-                    setPrograms(await listPrograms());
-                } catch {
-                    // shown via empty state
-                }
-            }
+            const rows = await listPrograms().catch(async (error) => {
+                if (error?.status !== 401 || !(await ensureFreshAccessToken())) throw error;
+                return listPrograms();
+            });
+            if (request === latestRequest.current) setPrograms(rows);
+        } catch (error) {
+            if (request === latestRequest.current) setLoadError(error?.message || 'Could not load programs.');
         } finally {
-            setIsLoading(false);
+            if (request === latestRequest.current) setIsLoading(false);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
@@ -69,7 +71,13 @@ export function TrainerProgramsScreen() {
             onPress={() => router.push('/(app)/program-builder')}
           />
         )}
-        {programs.length === 0 && !isLoading ? (
+        {loadError ? (
+          <Card style={styles.emptyCard}>
+            <Text accessibilityRole="alert" style={[styles.empty, { color: colors.danger }]}>{loadError}</Text>
+            <PrimaryButton title="Try again" icon="refresh-outline" variant="secondary" onPress={refresh}/>
+          </Card>
+        ) : null}
+        {programs.length === 0 && !isLoading && !loadError ? (
           <Card style={styles.emptyCard}>
             <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceAlt }]}>
               <Ionicons name="reader-outline" size={28} color={colors.textSecondary} />
