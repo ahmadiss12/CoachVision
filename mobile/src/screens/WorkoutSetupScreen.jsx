@@ -19,20 +19,18 @@ import { useAppState } from '../state/app-state';
 import { usePlan } from '../state/use-plan';
 import { getThemeColors } from '../theme/colors';
 const exercises = [
-    // Only six exercises have a real photo. The others get an illustration of the
-    // movement rather than someone else's photo (testers picked the wrong card).
-    { id: 'squat', label: 'Squat', icon: 'body-outline', image: require('@/images/squat.jpg') },
-    { id: 'pushup', label: 'Push-up', icon: 'hand-left-outline', image: require('@/images/pushup.jpg') },
-    { id: 'lunge', label: 'Lunge', icon: 'walk-outline', image: require('@/images/lunge.jpg') },
-    { id: 'deadlift', label: 'Deadlift', icon: 'barbell-outline', illustration: 'weight' },
-    { id: 'plank', label: 'Plank', icon: 'timer-outline', image: require('@/images/8e1aplank.jpg') },
-    { id: 'bicep_curl', label: 'Bicep curl', icon: 'barbell-outline', illustration: 'arm-flex' },
-    { id: 'shoulder_press', label: 'Shoulder press', icon: 'barbell-outline', illustration: 'weight-lifter' },
-    { id: 'situp', label: 'Sit-up', icon: 'accessibility-outline', illustration: 'seat-recline-normal' },
-    { id: 'jumping_jack', label: 'Jumping jack', icon: 'flash-outline', image: require('@/images/jumpingjack.jpg') },
-    { id: 'high_knees', label: 'High knees', icon: 'trending-up-outline', image: require('@/images/highKnees.jpg') },
-    { id: 'mountain_climber', label: 'Mountain climber', icon: 'trending-up-outline', illustration: 'run-fast' },
-    { id: 'wall_sit', label: 'Wall sit', icon: 'timer-outline', illustration: 'wall' },
+    { id: 'squat', label: 'Squat', image: require('@/images/squat.jpg') },
+    { id: 'pushup', label: 'Push-up', image: require('@/images/pushup.jpg') },
+    { id: 'lunge', label: 'Lunge', image: require('@/images/lunge.jpg') },
+    { id: 'deadlift', label: 'Deadlift', image: require('@/images/deadlift.jpg') },
+    { id: 'plank', label: 'Plank', image: require('@/images/plank.jpg') },
+    { id: 'bicep_curl', label: 'Bicep curl', image: require('@/images/bicep_curl.jpg') },
+    { id: 'shoulder_press', label: 'Shoulder press', image: require('@/images/shoulder_press.jpg') },
+    { id: 'situp', label: 'Sit-up', image: require('@/images/situp.jpg') },
+    { id: 'jumping_jack', label: 'Jumping jack', image: require('@/images/jumping_jack.jpg') },
+    { id: 'high_knees', label: 'High knees', image: require('@/images/high_knees.jpg') },
+    { id: 'mountain_climber', label: 'Mountain climber', image: require('@/images/mountain_climber.jpg') },
+    { id: 'wall_sit', label: 'Wall sit', image: require('@/images/wall_sit.jpg') },
 ];
 const difficulties = [
     { id: 'beginner', label: 'Beginner', hint: 'Lighter load, more rest', icon: 'leaf-outline' },
@@ -217,9 +215,7 @@ export function WorkoutSetupScreen() {
                 return {
                     id: item.id,
                     label: item.name,
-                    icon: local?.icon || 'barbell-outline',
                     image: local?.image ?? null,
-                    illustration: local?.image ? null : local?.illustration || 'dumbbell',
                 };
             })
             .sort((a, b) => {
@@ -451,22 +447,17 @@ export function WorkoutSetupScreen() {
                     ]} onPress={() => selectExercise(item.id)} accessibilityRole="button" accessibilityLabel={isLocked ? `${item.label}, locked` : item.label} accessibilityHint={isLocked ? 'Opens the plans page' : 'Choose this exercise'}>
                     <View style={[styles.cardImageWrap, { backgroundColor: item.image ? colors.surfaceAlt : `${colors.brandAlt}14` }]}>
                       {item.image ? (
-                        <Image source={item.image} style={[styles.cardImage, isLocked && styles.cardImageLocked]} contentFit="cover" alt={`Photo of a person doing a ${item.label.toLowerCase()}`} accessibilityLabel={`Photo of a person doing a ${item.label.toLowerCase()}`}/>
+                        <Image source={item.image} style={[styles.cardImage, isLocked && styles.cardImageLocked]} contentFit="cover" alt={item.label} />
                       ) : (
-                        <View style={[styles.cardIllustration, isLocked && styles.cardImageLocked]} accessible accessibilityRole="image" accessibilityLabel={`Drawing of a ${item.label.toLowerCase()}`}>
-                          <MaterialCommunityIcons name={item.illustration || 'dumbbell'} size={72} color={colors.brandAlt} />
+                        <View style={[styles.cardIllustration, isLocked && styles.cardImageLocked]} importantForAccessibility="no-hide-descendants" aria-hidden>
+                          <MaterialCommunityIcons name="dumbbell" size={72} color={colors.brandAlt} />
                         </View>
                       )}
-                      {item.image || isLocked ? (
-                        <View style={[styles.exerciseIconBadge, { backgroundColor: colors.surface }]} importantForAccessibility="no-hide-descendants" aria-hidden>
-                          <Ionicons name={isLocked ? 'lock-closed' : item.icon} size={18} color={isLocked ? colors.warning : colors.brandAlt} />
-                        </View>
-                      ) : null}
-                      <PlanTag plan={paidPlan} locked={isLocked} style={styles.exercisePlanTag} />
                     </View>
                     <Text style={[styles.cardLabel, { color: colors.textPrimary }]} numberOfLines={2}>
                       {item.label}
                     </Text>
+                    <PlanTag plan={paidPlan} locked={isLocked} style={styles.exercisePlanTag} />
                     {planNote ? (
                       <Text style={[styles.cardNote, { color: colors.textSecondary }]} numberOfLines={1}>
                         {planNote}
@@ -756,16 +747,6 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
     },
-    exerciseIconBadge: {
-        position: 'absolute',
-        right: 8,
-        top: 8,
-        width: 34,
-        height: 34,
-        borderRadius: 8,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
     cardLabel: {
         fontSize: 16,
         fontWeight: '700',
@@ -776,9 +757,8 @@ const styles = StyleSheet.create({
         opacity: 0.35,
     },
     exercisePlanTag: {
-        position: 'absolute',
-        left: 8,
-        top: 8,
+        alignSelf: 'center',
+        marginTop: 4,
     },
     cardNote: {
         fontSize: 11,
