@@ -40,7 +40,7 @@ function formatYmd(d) {
 
 export function ProfileFormScreen({ mode }) {
     const router = useRouter();
-    const { profile, saveProfile, themeMode } = useAppState();
+    const { profile, goals, saveProfile, themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
     // No pre-filled birth date: a default would be saved as if the person had entered it.
     const [dobDate, setDobDate] = useState(() => profile?.dateOfBirth ? parseYmdToDate(profile.dateOfBirth) : null);
@@ -123,11 +123,11 @@ export function ProfileFormScreen({ mode }) {
             weightKg: parsedWeight,
             bodyFatPercent: parsedBodyFat,
         });
-        if (mode === 'onboarding') {
-            router.push('/(app)/onboarding-goals');
-        }
-        else {
+        // AppLayout redirects to goals as soon as the profile is saved.
+        if (mode !== 'onboarding') {
             router.back();
+        } else if (goals) {
+            router.replace('/(app)/(tabs)');
         }
     };
 
