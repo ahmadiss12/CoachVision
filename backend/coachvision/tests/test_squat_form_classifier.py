@@ -1,11 +1,14 @@
 """Tests for deployed XGBoost squat-form feature extraction and smoothing."""
 
+import math
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 from coachvision.ai.squat_form_classifier import (
     FEATURE_NAMES,
+    SquatFormClassifier,
     SquatFormPrediction,
     SquatFormSmoother,
     extract_squat_features,
@@ -34,10 +37,63 @@ def sample_landmarks() -> list[list[float]]:
 
 
 class SquatFeatureTests(unittest.TestCase):
+    def test_ios_scoring_rate_preserves_squat_counts(self):
+        # Replay the same knee trajectory at the legacy and new iOS rates.
+        # A partial descent near the threshold exposed different counts
+        # when the smoothing window was left at just three samples.
+        for amplitude, expected in [(45, 0), (80, 0), (105, 1)]:
+            for rate in (10, 15):
+                with self.subTest(amplitude=amplitude, rate=rate), patch("time.time") as clock:
+                    clock.return_value = 1000
+                    session = LiveSessionState(
+                        "test", "squat", "intermediate", pose_fps=15 if rate == 15 else None
+                    )
+                    for frame in range(4 * rate):
+                        t = frame / rate
+                        clock.return_value = 1000 + t
+                        phase = min(1, max(0, (t - 0.4) / 3.2))
+                        depth = (1 - math.cos(2 * math.pi * phase)) / 2
+                        angle = math.radians(amplitude * depth)
+                        pose = sample_landmarks()
+                        for side in (0, 1):
+                            knee = pose[27 + side][0] + 0.04 * depth
+                            pose[25 + side][0] = knee
+                            pose[23 + side][0] = knee - 0.20 * math.sin(angle)
+                            pose[23 + side][1] = 0.70 - 0.20 * math.cos(angle)
+                        result = process_pose_landmarks(session, pose, 1000 + int(t * 1000))
+                    self.assertEqual(result["count"], expected)
+
+    def test_warm_up_runs_once_and_does_not_change_prediction(self):
+        classifier = SquatFormClassifier()
+        classifier.warm_up()
+        expected = classifier.predict(sample_landmarks())
+        with patch.object(classifier._booster, "inplace_predict", wraps=classifier._booster.inplace_predict) as predict:
+            classifier.warm_up()
+            predict.assert_not_called()
+            actual = classifier.predict(sample_landmarks())
+            self.assertEqual(actual.probabilities, expected.probabilities)
+
     def test_extracts_exact_training_feature_count(self):
         features = extract_squat_features(sample_landmarks())
         self.assertEqual(features.shape, (len(FEATURE_NAMES),))
         self.assertTrue(np.isfinite(features).all())
+
+    def test_features_match_original_float64_angles(self):
+        def reference_angle(first, vertex, third):
+            left = np.asarray(first) - np.asarray(vertex)
+            right = np.asarray(third) - np.asarray(vertex)
+            denominator = np.linalg.norm(left) * np.linalg.norm(right)
+            if denominator <= 1e-9:
+                return 0.0
+            cosine = np.dot(left, right) / denominator
+            return float(np.degrees(np.arccos(np.clip(cosine, -1.0, 1.0))))
+
+        rng = np.random.default_rng(42)
+        poses = [sample_landmarks(), [[0.5, 0.5, 1.0]] * 33]
+        poses.extend(rng.random((100, 33, 3)))
+        with patch("coachvision.ai.squat_form_classifier._angle", reference_angle):
+            reference = [extract_squat_features(pose) for pose in poses]
+        np.testing.assert_array_equal([extract_squat_features(pose) for pose in poses], reference)
 
     def test_rejects_incomplete_landmark_array(self):
         with self.assertRaises(ValueError):

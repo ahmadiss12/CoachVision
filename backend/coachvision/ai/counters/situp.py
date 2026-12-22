@@ -9,7 +9,7 @@ from typing import Tuple, Optional, Dict, Any, List
 import time
 import numpy as np
 
-from ..utils.geometry import calculate_angle
+from ..utils.geometry import calculate_angle, calculate_distance
 from .interface import ExerciseCounter, RepCounterConfig
 from .reference_angles import (
     SITUP_TORSO_UP_DEG,

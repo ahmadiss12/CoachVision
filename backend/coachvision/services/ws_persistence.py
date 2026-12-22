@@ -89,6 +89,13 @@ def _insert_rep_events_for_session(
         )
 
 
+def _duration_seconds(started_at: datetime, now: datetime) -> int:
+    # SQLite returns naive timestamps when reloading our UTC session rows.
+    if started_at.tzinfo is None:
+        started_at = started_at.replace(tzinfo=timezone.utc)
+    return max(0, int((now - started_at).total_seconds()))
+
+
 def finalize_completed_workout(
     db: DbSession,
     workout: WorkoutSession,
@@ -106,7 +113,7 @@ def finalize_completed_workout(
     workout.ended_at = now
     workout.total_reps = total_reps
     if workout.started_at:
-        workout.duration_seconds = max(0, int((now - workout.started_at).total_seconds()))
+        workout.duration_seconds = _duration_seconds(workout.started_at, now)
 
     good = inner.get("good_reps")
     if total_reps > 0 and good is not None:
@@ -127,11 +134,11 @@ def finalize_completed_workout(
     run_after_completed_session(db, workout.id)
 
 
-def abort_active_workout(db: DbSession, workout: WorkoutSession | None) -> None:
+def abort_active_workout(db: DbSession, workout_id: UUID | None) -> None:
     """Mark active/planned WS-linked session as aborted (client dropped)."""
-    if workout is None:
+    if workout_id is None:
         return
-    row = db.get(WorkoutSession, workout.id)
+    row = db.get(WorkoutSession, workout_id)
     if row is None or row.status not in ("active", "planned"):
         return
     workout = row
@@ -139,7 +146,7 @@ def abort_active_workout(db: DbSession, workout: WorkoutSession | None) -> None:
     workout.status = "aborted"
     workout.ended_at = now
     if workout.started_at:
-        workout.duration_seconds = max(0, int((now - workout.started_at).total_seconds()))
+        workout.duration_seconds = _duration_seconds(workout.started_at, now)
     workout.updated_at = now
     db.add(workout)
     db.commit()
@@ -156,9 +163,10 @@ def load_or_create_workout_for_ws_start(
     target_reps: int,
     external_load_kg: float | None = None,
     body_weight_kg: float | None = None,
-) -> tuple[WorkoutSession | None, str | None]:
+) -> tuple[UUID | None, str | None]:
     """
-    Returns (workout, error_code). error_code is set on failure.
+    Return just the workout ID. Refreshing the row after commit starts
+    another transaction and pins a connection for the entire live stream.
     """
     exercise_id = normalize_exercise_id(exercise_name)
     now = datetime.now(timezone.utc)
@@ -184,8 +192,7 @@ def load_or_create_workout_for_ws_start(
         row.updated_at = now
         db.add(row)
         db.commit()
-        db.refresh(row)
-        return row, None
+        return rest_session_id, None
 
     workout = WorkoutSession(
         user_id=user_id,
@@ -200,6 +207,7 @@ def load_or_create_workout_for_ws_start(
         updated_at=now,
     )
     db.add(workout)
+    db.flush()
+    workout_id = workout.id
     db.commit()
-    db.refresh(workout)
-    return workout, None
+    return workout_id, None

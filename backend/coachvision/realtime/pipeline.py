@@ -7,7 +7,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -127,8 +127,16 @@ class LiveSessionState:
     last_voice_count: int = 0
     squat_form_smoother: SquatFormSmoother = field(default_factory=SquatFormSmoother)
 
+    pose_fps: int | None = None
+
     def __post_init__(self) -> None:
-        self.dispatcher.set_exercise(self.exercise_name, level=self.difficulty)
+        overrides = None
+        if self.exercise_name == "squat" and self.pose_fps in (15, 20):
+            # At the original 10 Hz, 3 angles span 200 ms and 7 predictions
+            # span 600 ms. Count intervals between samples, including both ends.
+            overrides = {"angle_buffer_size": 1 + round(0.2 * self.pose_fps)}
+            self.squat_form_smoother = SquatFormSmoother(window_size=1 + round(0.6 * self.pose_fps))
+        self.dispatcher.set_exercise(self.exercise_name, level=self.difficulty, custom_config=overrides)
         self.voice_policy = FeedbackPolicy(self.exercise_name, self.difficulty)
         for name in IMPORTANT_LANDMARKS:
             self.landmark_filters[name] = LandmarkFilter(
@@ -158,8 +166,7 @@ class LiveSessionState:
         return out
 
 
-@dataclass(frozen=True)
-class ClientPoseLandmark:
+class ClientPoseLandmark(NamedTuple):
     """Small adapter for normalized landmarks produced by client-side MediaPipe JS."""
 
     x: float
@@ -302,7 +309,7 @@ def _coerce_client_pose_landmarks(raw_landmarks: Any) -> list[ClientPoseLandmark
                 return None
         except (KeyError, TypeError, ValueError):
             return None
-        landmarks.append(ClientPoseLandmark(x=x, y=y, presence=presence))
+        landmarks.append(ClientPoseLandmark(x, y, presence))
 
     if len(landmarks) <= max(IMPORTANT_LANDMARKS.values()):
         return None

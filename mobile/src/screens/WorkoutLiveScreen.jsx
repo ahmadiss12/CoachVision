@@ -21,12 +21,13 @@ import { useAppState, useLiveMetrics } from '../state/app-state';
 import { colors, getThemeColors } from '../theme/colors';
 import { PrimaryButton } from '../components/PrimaryButton';
 
-const LANDMARK_SEND_INTERVAL_MS = 60;
-const UI_UPDATE_INTERVAL_MS = 80;
+// Pace iOS once in the camera loop. A second 60 ms gate on the JS thread
+// drops valid updates when the WebView delivers them a few ms apart.
+const IOS_SCORING_FPS = 15;
+const LANDMARK_SEND_INTERVAL_MS = Platform.OS === 'ios' ? 0 : 60;
+const UI_UPDATE_INTERVAL_MS = Platform.OS === 'ios' ? 1000 / 30 : 80;
 const POSE_IN_FLIGHT_TIMEOUT_MS = 500;
-// Allowing more than one unacknowledged pose keeps the send rate governed by
-// LANDMARK_SEND_INTERVAL_MS instead of by the network round trip. With a
-// single slot the effective rate collapses to 1/RTT on a slow link.
+// Limit queued work without requiring a round trip between consecutive poses.
 const MAX_POSE_IN_FLIGHT = 2;
 const VOICE_CUE_COOLDOWN_MS = 1200;
 const SAME_VOICE_CUE_COOLDOWN_MS = 3500;
@@ -184,8 +185,9 @@ const POSE_WEBVIEW_HTML = String.raw`<!doctype html>
     // Replaced before the page loads: CPU on Android, where it is faster on
     // mid-range phones and leaves the graphics chip free to draw the screen.
     const PREFERRED_DELEGATE = "__AI_DELEGATE__";
-    const DETECT_INTERVAL_MS = 50;
-    const POST_INTERVAL_MS = 60;
+    const SCORING_FPS = ${Platform.OS === 'ios' ? IOS_SCORING_FPS : 0};
+    const DETECT_INTERVAL_MS = SCORING_FPS ? 1000 / 30 : 50;
+    const POST_INTERVAL_MS = SCORING_FPS ? 1000 / SCORING_FPS : 60;
     const MIN_VISIBILITY = 0.35;
     const CONNECTIONS = [
       [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
@@ -222,8 +224,8 @@ const POSE_WEBVIEW_HTML = String.raw`<!doctype html>
     let canvasCssWidth = 1;
     let canvasCssHeight = 1;
     let landmarker = null;
-    let lastDetectAt = 0;
-    let lastPostAt = 0;
+    let nextDetectAt = 0;
+    let nextPostAt = 0;
     let lastVideoTime = -1;
     let overlayTone = "idle";
     const detectTimes = [];
@@ -425,17 +427,25 @@ const POSE_WEBVIEW_HTML = String.raw`<!doctype html>
       return error && error.message ? error.message : String(error);
     }
 
+    // Carry the fractional frame deadline forward on iOS. Small timing
+    // variations shouldn't cost an entire camera frame. Skip missed periods
+    // after a stall instead of trying to process old frames.
+    const toleranceMs = SCORING_FPS ? 1 : 0;
+    function nextDeadline(now, deadline, period) {
+      return SCORING_FPS && deadline > now - period ? deadline + period : now + period;
+    }
+
     function runPoseLoop(now) {
       requestAnimationFrame(runPoseLoop);
       if (!landmarker || video.readyState < 2) {
         return;
       }
-      if (now - lastDetectAt < DETECT_INTERVAL_MS || video.currentTime === lastVideoTime) {
+      if (now + toleranceMs < nextDetectAt || video.currentTime === lastVideoTime) {
         return;
       }
 
       lastVideoTime = video.currentTime;
-      lastDetectAt = now;
+      nextDetectAt = nextDeadline(now, nextDetectAt, DETECT_INTERVAL_MS);
       const startedAt = performance.now();
       let result = null;
       try {
@@ -456,10 +466,10 @@ const POSE_WEBVIEW_HTML = String.raw`<!doctype html>
         : null;
       drawPose(landmarks);
 
-      if (now - lastPostAt < POST_INTERVAL_MS) {
+      if (now + toleranceMs < nextPostAt) {
         return;
       }
-      lastPostAt = now;
+      nextPostAt = nextDeadline(now, nextPostAt, POST_INTERVAL_MS);
 
       if (!landmarks) {
         post({
@@ -1029,6 +1039,7 @@ export function WorkoutLiveScreen() {
             wsRef.current = liveSocket;
             const sent = liveSocket.send({
                 type: 'start',
+                poseFps: Platform.OS === 'ios' ? IOS_SCORING_FPS : undefined,
                 sessionId: currentSession.sessionId,
                 exerciseName: currentSession.config.exerciseName,
                 difficulty: currentSession.config.difficulty || 'beginner',

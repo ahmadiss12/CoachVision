@@ -12,6 +12,7 @@ xgboost>=2.1.4,<3.0   # pulls in scipy; required by the squat form classifier
 # Backend API
 fastapi>=0.115.0
 uvicorn[standard]>=0.30.0
+orjson>=3.10,<4
 sqlalchemy>=2.0.0
 alembic>=1.13.0
 psycopg[binary]>=3.2.0

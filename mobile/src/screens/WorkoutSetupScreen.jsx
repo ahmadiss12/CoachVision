@@ -2,7 +2,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AiPrefetch } from '../components/AiPrefetch';
 import { PrimaryButton } from '../components/PrimaryButton';
@@ -49,6 +49,9 @@ const chunk = (items, size) => items.reduce((rows, item, index) => {
 
 function ReadinessStepper({ label, name, value, spokenValue, now, min, max, onDecrease, onIncrease, colors }) {
     const spokenName = name ?? label.toLowerCase();
+    // Native accessibility ranges accept integers only. VoiceOver can read
+    // the exact fractional value from text, while web sliders support decimals.
+    const range = Platform.OS === 'web' || Number.isInteger(now) ? { min, max, now } : {};
     const isFirstValue = useRef(true);
     useEffect(() => {
         // Say the new value when it changes (not when the screen opens).
@@ -75,10 +78,10 @@ function ReadinessStepper({ label, name, value, spokenValue, now, min, max, onDe
           focusable
           accessibilityRole="adjustable"
           accessibilityLabel={label}
-          accessibilityValue={{ min, max, now, text: spokenValue }}
-          aria-valuemin={min}
-          aria-valuemax={max}
-          aria-valuenow={now}
+          accessibilityValue={{ ...range, text: spokenValue }}
+          aria-valuemin={range.min}
+          aria-valuemax={range.max}
+          aria-valuenow={range.now}
           aria-valuetext={spokenValue}
           accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
           onAccessibilityAction={(event) => {
