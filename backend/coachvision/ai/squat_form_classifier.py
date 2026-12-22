@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import threading
 import time
 from collections import deque
@@ -72,13 +73,15 @@ def _xy(landmarks: Sequence[Any], index: int) -> tuple[float, float]:
 
 
 def _angle(first: tuple[float, float], vertex: tuple[float, float], third: tuple[float, float]) -> float:
-    left = np.asarray(first, dtype=np.float64) - np.asarray(vertex, dtype=np.float64)
-    right = np.asarray(third, dtype=np.float64) - np.asarray(vertex, dtype=np.float64)
-    denominator = float(np.linalg.norm(left) * np.linalg.norm(right))
+    # Retain float64 dot products (including near-straight joints), but
+    # avoid four array conversions and two generic norm calls per joint.
+    left = np.array((first[0] - vertex[0], first[1] - vertex[1]), dtype=np.float64)
+    right = np.array((third[0] - vertex[0], third[1] - vertex[1]), dtype=np.float64)
+    denominator = math.sqrt(left.dot(left)) * math.sqrt(right.dot(right))
     if denominator <= 1e-9:
         return 0.0
-    cosine = float(np.dot(left, right) / denominator)
-    return float(np.degrees(np.arccos(np.clip(cosine, -1.0, 1.0))))
+    cosine = float(left.dot(right)) / denominator
+    return float(np.degrees(np.arccos(min(max(cosine, -1.0), 1.0))))
 
 
 def extract_squat_features(landmarks: Sequence[Any]) -> np.ndarray:
@@ -167,23 +170,33 @@ class SquatFormClassifier:
         with self._load_lock:
             if self._load_attempted:
                 return
-            self._load_attempted = True
-            if xgb is None:
-                self._load_error = "xgboost_not_installed"
-                return
-            if not self.model_path.is_file() or not self.metadata_path.is_file():
-                self._load_error = "squat_xgboost_model_missing"
-                return
             try:
+                if xgb is None:
+                    self._load_error = "xgboost_not_installed"
+                    return
+                if not self.model_path.is_file() or not self.metadata_path.is_file():
+                    self._load_error = "squat_xgboost_model_missing"
+                    return
                 metadata = json.loads(self.metadata_path.read_text(encoding="utf-8"))
                 if metadata.get("feature_names") != FEATURE_NAMES:
                     raise ValueError("model feature order does not match live extractor")
                 self._class_names = list(metadata.get("class_names") or DEFAULT_CLASS_NAMES)
                 booster = xgb.Booster()
                 booster.load_model(self.model_path)
+                # Live inference evaluates one row at a time on a shared CPU.
+                booster.set_param({"nthread": 1})
+                # Initialize the predictor once without touching session state.
+                booster.inplace_predict(np.zeros((1, len(FEATURE_NAMES)), dtype=np.float32))
                 self._booster = booster
             except Exception as exc:  # pragma: no cover - defensive runtime fallback
                 self._load_error = f"squat_xgboost_load_failed:{exc}"
+            finally:
+                # Publish completion only after the booster or error is ready.
+                self._load_attempted = True
+
+    def warm_up(self) -> None:
+        """Prepare single-row inference before accepting real-time poses."""
+        self._ensure_loaded()
 
     def predict(self, landmarks: Sequence[Any]) -> SquatFormPrediction | None:
         self._ensure_loaded()
@@ -233,7 +246,7 @@ class SquatFormSmoother:
     ) -> SquatFormPrediction:
         names = list(class_names) if class_names else DEFAULT_CLASS_NAMES
         self._history.append(np.asarray(prediction.probabilities, dtype=np.float64))
-        probabilities = np.mean(np.stack(self._history), axis=0)
+        probabilities = np.mean(self._history, axis=0)
         best_id = int(np.argmax(probabilities))
 
         if (

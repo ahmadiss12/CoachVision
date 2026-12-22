@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from typing import Any
 from uuid import UUID
 
+import orjson
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
+from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
-from sqlalchemy import select
-
 from coachvision.ai.counters.dispatcher import CONFIG_PRESETS, ExerciseType
+from coachvision.ai.squat_form_classifier import get_squat_form_classifier
 from coachvision.api.plan_access import (
     entitlements_for,
     exercise_access,
@@ -40,6 +40,12 @@ router = APIRouter()
 
 def _j(payload: dict[str, Any]) -> dict[str, Any]:
     return {"schemaVersion": SCHEMA_VERSION, **payload}
+
+
+async def _send_metrics(websocket: WebSocket, metrics: dict[str, Any]) -> None:
+    # Mobile and trainer clients expect a JSON text frame, not binary data.
+    payload = orjson.dumps(metrics, option=orjson.OPT_SERIALIZE_NUMPY)
+    await websocket.send_text(payload.decode())
 
 
 async def _send_error(
@@ -118,7 +124,7 @@ async def websocket_live(
     await websocket.accept()
 
     session_state: LiveSessionState | None = None
-    db_workout: WorkoutSession | None = None
+    active_id: UUID | None = None
     # Whether the workout's owner gets every squat fault probability or only
     # the top fault (formName). Decided at start so a set is never cut short.
     full_form_breakdown = True
@@ -139,8 +145,10 @@ async def websocket_live(
         while True:
             raw = await websocket.receive_text()
             try:
-                msg: dict[str, Any] = json.loads(raw)
-            except json.JSONDecodeError:
+                msg: dict[str, Any] = orjson.loads(raw)
+                if not isinstance(msg, dict):
+                    raise ValueError
+            except ValueError:
                 await _send_error(
                     websocket,
                     session_state.session_id if session_state else None,
@@ -224,10 +232,12 @@ async def websocket_live(
                 exercise_id = normalize_exercise_id(exercise_name)
                 user = db.get(User, user_uuid)
                 if user is None:
+                    db.rollback()
                     await _send_error(websocket, None, "user_not_found", WsErrorCode.INVALID_TOKEN)
                     continue
                 access = exercise_access(db, user, exercise_id)
                 if not access.allowed:
+                    db.rollback()
                     await _send_error(
                         websocket,
                         None,
@@ -239,7 +249,7 @@ async def websocket_live(
                     external_load_kg = None
                 full_form_breakdown = entitlements_for(user).has_feature("full_form_breakdown")
 
-                workout, err = load_or_create_workout_for_ws_start(
+                workout_id, err = load_or_create_workout_for_ws_start(
                     db,
                     user_id=user_uuid,
                     exercise_name=exercise_name,
@@ -250,29 +260,35 @@ async def websocket_live(
                     external_load_kg=external_load_kg,
                     body_weight_kg=body_weight_kg,
                 )
-                if err or workout is None:
+                if err or workout_id is None:
+                    db.rollback()
                     await _send_error(
                         websocket, None, err or "start_failed", err or WsErrorCode.START_FAILED
                     )
                     continue
 
-                db_workout = workout
+                active_id = workout_id
                 try:
                     session_state = LiveSessionState(
-                        session_id=str(workout.id),
+                        session_id=str(workout_id),
                         exercise_name=exercise_id,
                         difficulty=difficulty,
                         include_pose=bool(msg.get("includePose", False)),
+                        pose_fps=msg.get("poseFps") if msg.get("poseFps") in (15, 20) else None,
                     )
                 except ValueError as exc:
-                    abort_active_workout(db, workout)
-                    db_workout = None
+                    abort_active_workout(db, workout_id)
+                    active_id = None
                     await _send_error(
-                        websocket, str(workout.id), str(exc), WsErrorCode.UNSUPPORTED_EXERCISE
+                        websocket, str(workout_id), str(exc), WsErrorCode.UNSUPPORTED_EXERCISE
                     )
                     continue
-                live_registry.register_session(str(workout.id), str(user_uuid), exercise_id)
-                await websocket.send_json(_j({"type": "started", "sessionId": str(workout.id)}))
+                # The first model load can take hundreds of milliseconds. Keep it
+                # off the event loop and finish before the phone starts streaming.
+                if exercise_id == "squat":
+                    await asyncio.to_thread(get_squat_form_classifier().warm_up)
+                live_registry.register_session(str(workout_id), str(user_uuid), exercise_id)
+                await websocket.send_json(_j({"type": "started", "sessionId": str(workout_id)}))
                 continue
 
             if session_state is None:
@@ -300,18 +316,15 @@ async def websocket_live(
                     client_inference_ms = None
 
                 landmarks = msg.get("landmarks")
-                # Offloaded like the JPEG path: the counters and the XGBoost
-                # form model are synchronous CPU work, and running them inline
-                # stalls the event loop for every other live session. Messages
-                # for one socket are still processed strictly in order, so the
-                # per-session state cannot interleave with itself.
-                result = await asyncio.to_thread(
-                    process_pose_landmarks,
-                    session_state,
-                    landmarks,
-                    timestamp_ms,
-                    client_inference_ms,
-                )
+                # The normal 33-point mobile packet has bounded work. Avoid a
+                # thread handoff per frame, but yield between buffered messages.
+                # Keep unusual payloads and JPEG inference on worker threads.
+                args = (session_state, landmarks, timestamp_ms, client_inference_ms)
+                if isinstance(landmarks, list) and len(landmarks) == 33 and len(raw) <= 8192:
+                    await asyncio.sleep(0)
+                    result = process_pose_landmarks(*args)
+                else:
+                    result = await asyncio.to_thread(process_pose_landmarks, *args)
 
                 if result["kind"] == "error":
                     await _send_error(
@@ -320,7 +333,7 @@ async def websocket_live(
                     continue
 
                 metrics = _metrics_message(result)
-                await websocket.send_json(_for_owner(metrics))
+                await _send_metrics(websocket, _for_owner(metrics))
                 # Observers are trainers whose own plan covers the full view.
                 await live_registry.broadcast(session_state.session_id, metrics)
                 continue
@@ -365,7 +378,7 @@ async def websocket_live(
                     continue
 
                 metrics = _metrics_message(result)
-                await websocket.send_json(_for_owner(metrics))
+                await _send_metrics(websocket, _for_owner(metrics))
                 # Observers are trainers whose own plan covers the full view.
                 await live_registry.broadcast(session_state.session_id, metrics)
                 continue
@@ -383,6 +396,8 @@ async def websocket_live(
                 row = db.get(WorkoutSession, wid)
                 if row is not None:
                     finalize_completed_workout(db, row, summary)
+                else:
+                    db.rollback()
                 ended_message = _j(
                     {
                         "type": "ended",
@@ -394,7 +409,7 @@ async def websocket_live(
                 await live_registry.broadcast(session_state.session_id, ended_message)
                 live_registry.unregister_session(session_state.session_id)
                 session_state = None
-                db_workout = None
+                active_id = None
                 continue
 
             await _send_error(
@@ -414,7 +429,7 @@ async def websocket_live(
                 _j({"type": "ended", "sessionId": session_state.session_id, "summary": None}),
             )
             live_registry.unregister_session(session_state.session_id)
-        abort_active_workout(db, db_workout)
+        abort_active_workout(db, active_id)
 
 
 @router.websocket("/ws/observe/{session_id}")
@@ -478,6 +493,8 @@ async def websocket_observe(
             await websocket.close(code=4404)
             return
 
+    # Authorization is complete. Release the read transaction while observing.
+    db.rollback()
     live_registry.add_observer(session_id, websocket)
     await websocket.send_json(
         _j(
