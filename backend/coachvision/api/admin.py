@@ -1,15 +1,19 @@
 """Admin endpoints: user listing, role and plan management, stats, and user removal."""
 
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
 from .deps import require_role
+from .plan_access import entitlements_for
 from .schemas import AdminStatsResponse, AdminUserResponse, UpdatePlanRequest, UpdateRoleRequest
-from ..db.models import ClientInvite, Session, TrainerClient, User
+from ..realtime.connection_manager import chat_registry, live_registry
+from ..db.models import ChatMessage, ChatReport, ClientInvite, Session, TrainerClient, User
 from ..db.session import get_db
 
 router = APIRouter(prefix="/admin")
@@ -25,7 +29,7 @@ def list_users(
 
 
 @router.patch("/users/{user_id}/role", response_model=AdminUserResponse)
-def change_role(
+async def change_role(
     user_id: UUID,
     payload: UpdateRoleRequest,
     db: DbSession = Depends(get_db),
@@ -58,12 +62,14 @@ def change_role(
             link.ended_at = datetime.now(timezone.utc)
 
     db.commit()
+    if old_role != payload.role:
+        await live_registry.revoke_observers(str(user_id))
     db.refresh(user)
     return AdminUserResponse.model_validate(user)
 
 
 @router.patch("/users/{user_id}/plan", response_model=AdminUserResponse)
-def change_plan(
+async def change_plan(
     user_id: UUID,
     payload: UpdatePlanRequest,
     db: DbSession = Depends(get_db),
@@ -74,15 +80,18 @@ def change_plan(
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
+    previous_plan = user.subscription_plan
     user.subscription_plan = payload.plan
     user.updated_at = datetime.now(timezone.utc)
     db.commit()
+    if previous_plan != payload.plan and not entitlements_for(user).has_feature("live_monitoring"):
+        await live_registry.revoke_observers(str(user_id))
     db.refresh(user)
     return AdminUserResponse.model_validate(user)
 
 
 @router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_user(
+async def delete_user(
     user_id: UUID,
     db: DbSession = Depends(get_db),
     admin: User = Depends(require_role("admin")),
@@ -98,6 +107,8 @@ def delete_user(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     db.delete(user)
     db.commit()
+    await chat_registry.disconnect_user(str(user_id))
+    await live_registry.revoke_observers(str(user_id))
 
 
 @router.get("/stats", response_model=AdminStatsResponse)
@@ -135,3 +146,56 @@ def platform_stats(
         active_coaching_links=int(active_links or 0),
         pending_invites=int(pending_invites or 0),
     )
+
+
+class ModerationRequest(BaseModel):
+    action: Literal["remove", "dismiss", "ban"]
+
+
+@router.get("/chat/reports")
+def list_reports(
+    db: DbSession = Depends(get_db),
+    admin: User = Depends(require_role("admin")),
+):
+    rows = db.execute(
+        select(ChatReport, ChatMessage)
+        .join(ChatMessage, ChatMessage.id == ChatReport.message_id)
+        .order_by(ChatReport.created_at.desc())
+    )
+    return [
+        {
+            "id": report.id,
+            "messageId": message.id,
+            "reporterId": message.recipient_id,
+            "senderId": message.sender_id,
+            "body": message.body,
+            "reason": report.reason,
+            "status": report.status,
+            "createdAt": report.created_at,
+        }
+        for report, message in rows
+    ]
+
+
+@router.patch("/chat/reports/{report_id}", status_code=204)
+async def resolve_report(
+    report_id: UUID,
+    payload: ModerationRequest,
+    db: DbSession = Depends(get_db),
+    admin: User = Depends(require_role("admin")),
+) -> None:
+    report = db.get(ChatReport, report_id, with_for_update=True)
+    if report is None:
+        raise HTTPException(status_code=404, detail="Report not found")
+    if report.status != "pending":
+        raise HTTPException(status_code=409, detail="Report already resolved")
+    if payload.action in ("remove", "ban"):
+        message = db.get(ChatMessage, report.message_id)
+        message.removed_at = datetime.now(timezone.utc)
+        if payload.action == "ban":
+            sender_id = message.sender_id
+            db.get(User, sender_id).chat_banned = True
+    report.status = {"remove": "removed", "dismiss": "dismissed", "ban": "banned"}[payload.action]
+    db.commit()
+    if payload.action == "ban":
+        await chat_registry.disconnect_user(str(sender_id))

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { ErrorBox } from '@/components/ErrorBox';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 const ROLE_TONES = { client: 'brand', trainer: 'success', admin: 'warning' };
 const PLANS = ['free', 'plus', 'pro'];
@@ -14,6 +15,35 @@ export default function AdminPage() {
   const [users, setUsers] = useState([]);
   const [query, setQuery] = useState('');
   const [error, setError] = useState(null);
+
+  const [reports, setReports] = useState(null);
+  const [reviewing, setReviewing] = useState(false);
+
+  const loadReports = async () => {
+    setReviewing(true);
+    setError(null);
+    try {
+      const rows = await api('/admin/chat/reports');
+      setReports(rows.filter((row) => row.status === 'pending'));
+    } catch (err) {
+      setError(err.message || 'Could not load reports.');
+    } finally {
+      setReviewing(false);
+    }
+  };
+
+  const review = async (report, action, label) => {
+    if (!window.confirm(action === 'ban' ? 'Remove the message and disable chat for this sender?' : `${label}?`)) return;
+    setReviewing(true);
+    try {
+      await api(`/admin/chat/reports/${report.id}`, { method: 'PATCH', body: { action } });
+      setReports((rows) => rows.filter((row) => row.id !== report.id));
+      await loadReports();
+    } catch (err) {
+      setError(err.message || 'Moderation failed.');
+      setReviewing(false);
+    }
+  };
 
   const refresh = useCallback(() => {
     api('/admin/stats')
@@ -87,6 +117,32 @@ export default function AdminPage() {
       <p className="page-subtitle">Platform overview and user management.</p>
       {error ? <ErrorBox>{error}</ErrorBox> : null}
 
+      <section className="card" style={{ marginBottom: 14, overflowWrap: 'anywhere' }}>
+        <div className="row between">
+          <h2>Chat reports</h2>
+          <div className="row">
+            <button className="btn small" disabled={reviewing} onClick={loadReports}>
+              {reports ? 'Refresh' : 'Review reports'}
+            </button>
+            {reports && <button className="btn secondary small" disabled={reviewing} onClick={() => setReports(null)}>Hide</button>}
+          </div>
+        </div>
+        {reports?.length === 0 && <p role="status">No pending reports.</p>}
+        {reports?.map((report) => (
+          <article key={report.id} style={{ borderTop: '1px solid var(--border)', marginTop: 12, paddingTop: 12, display: 'grid', gap: 8 }}>
+            <p className="muted">{formatDateTime(report.createdAt)} · From {users.find((u) => u.id === report.senderId)?.email || report.senderId}</p>
+            <blockquote>{report.body}</blockquote>
+            <p>Reason — {report.reason}</p>
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              {[['dismiss', 'Dismiss report'], ['remove', 'Remove message'], ['ban', 'Ban sender from chat']].map(([action, label]) => (
+                <button key={action} className={action === 'ban' ? 'btn small danger' : 'btn small'}
+                  disabled={reviewing} onClick={() => review(report, action, label)}>{label}</button>
+              ))}
+            </div>
+          </article>
+        ))}
+      </section>
+
       {stats ? (
         <div className="grid cols-4" style={{ marginBottom: 14 }}>
           <div className="stat-card">
@@ -155,7 +211,7 @@ export default function AdminPage() {
                   {me?.id === u.id ? <span className="muted"> (you)</span> : null}
                 </td>
                 <td className="muted">{u.email}</td>
-                <td className="muted">{new Date(u.createdAt).toLocaleDateString()}</td>
+                <td className="muted">{formatDate(u.createdAt)}</td>
                 <td>
                   {me?.id === u.id ? (
                     <span className={`badge ${ROLE_TONES[u.role]}`}>{u.role}</span>

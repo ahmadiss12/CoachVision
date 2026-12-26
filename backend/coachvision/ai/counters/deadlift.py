@@ -1,7 +1,7 @@
 """
 Deadlift counter using a finite state machine with hysteresis.
 Tracks hip angle (hip hinge) and knee angle to count repetitions and provide form feedback.
-Focuses on maintaining a straight back and proper hip drive.
+Focuses on the hip hinge and proper hip drive.
 """
 
 from enum import Enum
@@ -40,13 +40,8 @@ class DeadliftConfig(RepCounterConfig):
     # Smoothing settings
     angle_buffer_size: int = 3
     
-    # Back angle thresholds (for straight back)
-    back_angle_target: float = 180.0    # Ideal straight back
-    back_angle_tolerance: float = 15.0  # Acceptable deviation from straight
-    
-    # Knee angle thresholds (should be slightly bent, not fully extended)
-    knee_angle_min: float = 150.0       # Minimum knee angle (don't lock out)
-    knee_angle_max: float = 175.0       # Maximum knee angle (don't over-bend)
+    # Knees bend to about 100-120° in a conventional deadlift; below this it is a squat
+    knee_angle_min: float = 85.0
     
     # Hip height ratio (for checking if hips rise too fast)
     hip_rise_threshold: float = 0.1     # Normalized hip rise per frame
@@ -72,10 +67,8 @@ class DeadliftCounter(ExerciseCounter):
     UP -> DESCENDING -> DOWN -> ASCENDING -> UP (count increments)
     
     Focuses on:
-    - Maintaining straight back
     - Proper hip hinge movement
     - Controlled bar path
-    - No rounding of spine
     """
     
     def __init__(self, config: Optional[DeadliftConfig] = None):
@@ -118,9 +111,6 @@ class DeadliftCounter(ExerciseCounter):
         
         # Form warnings
         self._form_warnings: List[str] = []
-        
-        # Back rounding detection
-        self._back_rounding_detected = False
     
     @property
     def name(self) -> str:
@@ -176,14 +166,16 @@ class DeadliftCounter(ExerciseCounter):
     
     def _calculate_back_angle(self, landmarks: Dict[str, Tuple[float, float]]) -> float:
         """
-        Calculate back angle (shoulder-hip-ankle).
-        Used to check if back is straight.
+        Calculate back angle (shoulder-hip-ankle), kept for the session statistics.
+
+        This drops in every hip hinge, so it cannot show whether the spine is
+        rounded: the pose model has no landmark between shoulders and hips.
         
         Args:
             landmarks: Dictionary of landmark coordinates
             
         Returns:
-            Back angle in degrees (180° = straight)
+            Back angle in degrees (180° = standing straight)
         """
         left_angle = calculate_angle(
             landmarks['left_shoulder'],
@@ -223,32 +215,6 @@ class DeadliftCounter(ExerciseCounter):
         
         return (left_angle + right_angle) / 2.0
     
-    def _check_back_angle(self, back_angle: float) -> bool:
-        """
-        Check if back is straight enough.
-        
-        Args:
-            back_angle: Current back angle
-            
-        Returns:
-            True if back angle is acceptable
-        """
-        cfg = self.config
-        deviation = abs(back_angle - cfg.back_angle_target)
-        
-        if deviation > cfg.back_angle_tolerance:
-            if back_angle < cfg.back_angle_target:
-                if deviation > cfg.back_angle_tolerance * 1.5:
-                    self._form_warnings.append("ROUNDING BACK! Keep spine straight")
-                    self._back_rounding_detected = True
-                else:
-                    self._form_warnings.append("Straighten your back - chest out")
-            else:
-                self._form_warnings.append("Don't over-extend your back")
-            return False
-        
-        return True
-    
     def _check_knee_angle(self, knee_angle: float) -> bool:
         """
         Check if knee angle is within acceptable range.
@@ -259,13 +225,8 @@ class DeadliftCounter(ExerciseCounter):
         Returns:
             True if knee angle is acceptable
         """
-        cfg = self.config
-        
-        if knee_angle < cfg.knee_angle_min:
+        if knee_angle < self.config.knee_angle_min:
             self._form_warnings.append("Knees too bent - straighten slightly")
-            return False
-        elif knee_angle > cfg.knee_angle_max:
-            self._form_warnings.append("Don't lock your knees")
             return False
         
         return True
@@ -390,8 +351,7 @@ class DeadliftCounter(ExerciseCounter):
         self._last_back_angle = smoothed_back
         
         # Check form (collect warnings but don't block state transition)
-        back_ok = self._check_back_angle(smoothed_back)
-        knee_ok = self._check_knee_angle(smoothed_knee)
+        self._check_knee_angle(smoothed_knee)
         
         # Only check hip rise and bar path during movement
         if self.state in [DeadliftState.DESCENDING, DeadliftState.ASCENDING]:
@@ -437,7 +397,6 @@ class DeadliftCounter(ExerciseCounter):
                 self._last_hip_height = hip_height
                 self._initial_wrist_pos = wrist_pos
                 self._max_bar_deviation = 0.0
-                self._back_rounding_detected = False
         
         elif self.state == DeadliftState.DESCENDING:
             # Update min angle (more flexed = smaller angle)
@@ -499,7 +458,6 @@ class DeadliftCounter(ExerciseCounter):
             'avg_knee_angle': self._last_knee_angle,
             'duration': duration,
             'max_bar_deviation': self._max_bar_deviation,
-            'back_rounding_detected': self._back_rounding_detected,
             'depth_quality': self._classify_depth_quality(),
             'form_issues': self._form_warnings.copy() if self._form_warnings else []
         })
@@ -523,7 +481,6 @@ class DeadliftCounter(ExerciseCounter):
         self._last_hip_height = None
         self._initial_wrist_pos = None
         self._max_bar_deviation = 0.0
-        self._back_rounding_detected = False
     
     def reset(self) -> None:
         """Reset counter to initial state."""
@@ -591,7 +548,6 @@ class DeadliftCounter(ExerciseCounter):
             return self._form_warnings[0]
         
         angle = self._last_hip_angle
-        back_angle = self._last_back_angle
         cfg = self.config
         
         # No feedback in IDLE state
@@ -600,8 +556,6 @@ class DeadliftCounter(ExerciseCounter):
         
         # Feedback for UP state
         if self.state == DeadliftState.UP:
-            if angle < cfg.extension_threshold - 5:
-                return "Fully extend hips at the top"
             return "Ready - hinge at hips to lower"
         
         # Feedback for DESCENDING
@@ -609,26 +563,14 @@ class DeadliftCounter(ExerciseCounter):
             if angle < cfg.flexion_threshold + 15:
                 return "Almost to the ground - keep back straight"
             elif angle > cfg.extension_threshold - 20:
-                return "Push hips back - don't just bend knees"
-            
-            # Back angle feedback during descent
-            if back_angle < cfg.back_angle_target - cfg.back_angle_tolerance:
-                return "Keep your back straight - chest up"
-            
-            return "Control the descent"
+                return "Push your hips back"
+            return "Keep your back straight - chest up"
         
         # Feedback for DOWN
         if self.state == DeadliftState.DOWN:
             if angle > cfg.flexion_threshold + cfg.buffer:
                 return "Lower the weight to the ground"
-            elif angle < cfg.flexion_threshold - 10:
-                return "Don't round your back at the bottom"
-            
-            # Check back angle at bottom
-            if back_angle < cfg.back_angle_target - cfg.back_angle_tolerance:
-                return "CHEST UP! Straighten your back before lifting"
-            
-            return "Good position - drive through heels"
+            return "Chest up, back straight - drive through your heels"
         
         # Feedback for ASCENDING
         if self.state == DeadliftState.ASCENDING:
@@ -636,11 +578,6 @@ class DeadliftCounter(ExerciseCounter):
                 return "Drive hips forward - push the ground away"
             elif angle > cfg.extension_threshold - 15:
                 return "Almost up - squeeze glutes"
-            
-            # Back angle feedback during ascent
-            if back_angle < cfg.back_angle_target - cfg.back_angle_tolerance:
-                return "Don't let your back round as you lift"
-            
             return "Keep bar close to body"
         
         return None
@@ -671,20 +608,16 @@ class DeadliftCounter(ExerciseCounter):
                 'good_reps': 0,
                 'shallow_reps': 0,
                 'too_shallow_reps': 0,
-                'reps_with_rounding': 0,
                 'reps_with_form_issues': 0,
                 'detection_quality': 0
             }
         
         # Count quality categories
         quality_counts = {'good': 0, 'shallow': 0, 'too_shallow': 0}
-        reps_with_rounding = 0
         reps_with_issues = 0
         
         for rep in self._rep_metrics:
             quality_counts[rep['depth_quality']] += 1
-            if rep['back_rounding_detected']:
-                reps_with_rounding += 1
             if rep['form_issues']:
                 reps_with_issues += 1
         
@@ -707,7 +640,6 @@ class DeadliftCounter(ExerciseCounter):
             'good_reps': quality_counts['good'],
             'shallow_reps': quality_counts['shallow'],
             'too_shallow_reps': quality_counts['too_shallow'],
-            'reps_with_rounding': reps_with_rounding,
             'reps_with_form_issues': reps_with_issues,
             'detection_quality': round(detection_quality, 1)
         }
@@ -722,7 +654,6 @@ class DeadliftCounter(ExerciseCounter):
             'min_angle_in_rep': self._min_angle_in_rep if self._min_angle_in_rep != float('inf') else None,
             'max_angle_in_rep': self._max_angle_in_rep,
             'max_bar_deviation': self._max_bar_deviation,
-            'back_rounding_detected': self._back_rounding_detected,
             'form_warnings': self._form_warnings,
             'config': self.config.to_dict(),
             'rep_metrics': self._rep_metrics

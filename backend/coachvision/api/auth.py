@@ -47,6 +47,8 @@ def issue_tokens(user: User) -> TokenPair:
 
 @router.post("/register", response_model=TokenPair)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> TokenPair:
+    if not payload.privacy_accepted or not payload.terms_accepted:
+        raise HTTPException(status_code=422, detail="Accept the Privacy Policy and Terms to register.")
     existing = db.scalar(select(User).where(User.email == payload.email.lower().strip()))
     if existing:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")

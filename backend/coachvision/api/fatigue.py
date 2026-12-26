@@ -35,9 +35,39 @@ def _explainability_from_snapshot(snap: dict | None) -> list[ExplainabilityFacto
     return out
 
 
+def _reported_snapshot(snapshot: dict, context: dict) -> dict:
+    """Keep model imputation internal, including when reading older predictions."""
+    if "self_report" not in snapshot:
+        return snapshot
+    aliases = {
+        "sleepHours": ("sleep_hours",),
+        "muscleSoreness": ("soreness", "muscle_soreness"),
+        "stress": (),
+        "externalLoadKg": ("external_load_kg", "loadKg"),
+        "bodyWeightKg": ("body_weight_kg",),
+    }
+    report = snapshot.get("self_report") or {}
+    supplied = {}
+    for key, alternatives in aliases.items():
+        raw = next((context[k] for k in (key, *alternatives) if k in context), None)
+        if type(raw) in (float, int) and raw == report.get(key):
+            supplied[key] = raw
+    if "externalLoadKg" in supplied and "bodyWeightKg" in supplied:
+        supplied["externalLoadBodyweightRatio"] = report.get("externalLoadBodyweightRatio")
+    return {**snapshot, "self_report": supplied}
+
+
+def _fitness_suggestion(level: str) -> str:
+    return {
+        "low": "Consider your planned workout if it feels comfortable.",
+        "moderate": "Consider fewer reps or longer breaks.",
+        "high": "Consider a lighter workout or a rest day.",
+    }.get(level, "Choose a comfortable pace.")
+
+
 def _feature_snapshot_from_row(row: FatiguePrediction) -> dict:
     snap = row.input_snapshot or {}
-    return snap.get("feature_snapshot") or {}
+    return _reported_snapshot(snap.get("feature_snapshot") or {}, snap.get("userContext") or {})
 
 
 @router.post("/predict", response_model=FatiguePredictResponse)
@@ -59,19 +89,20 @@ def predict_fatigue(
         exercise_id=payload.exercise_id,
     )
 
+    snapshot = _reported_snapshot(result.feature_snapshot, payload.user_context)
     record = FatiguePrediction(
         user_id=current_user.id,
         exercise_id=payload.exercise_id,
         readiness_score=result.readiness_score,
         fatigue_level=result.fatigue_level,
-        recommendation=result.recommendation,
+        recommendation=_fitness_suggestion(result.fatigue_level),
         factors=result.factors,
         model_version=model_version,
         input_snapshot={
             "recentWindowDays": payload.recent_window_days,
             "userContext": payload.user_context,
             "explainability": [e.to_dict() for e in result.explainability],
-            "feature_snapshot": result.feature_snapshot,
+            "feature_snapshot": snapshot,
         },
     )
     db.add(record)
@@ -104,7 +135,7 @@ def predict_fatigue(
             ExplainabilityFactorResponse.model_validate(e.to_dict())
             for e in result.explainability
         ],
-        featureSnapshot=result.feature_snapshot,
+        featureSnapshot=snapshot,
     )
 
 
@@ -134,7 +165,7 @@ def fatigue_history(
                 exerciseId=row.exercise_id,
                 readinessScore=row.readiness_score,
                 fatigueLevel=row.fatigue_level,
-                recommendation=row.recommendation,
+                recommendation=_fitness_suggestion(row.fatigue_level),
                 factors=row.factors,
                 generatedAt=row.generated_at,
                 predictionId=row.id,

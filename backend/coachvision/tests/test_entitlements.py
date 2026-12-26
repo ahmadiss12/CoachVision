@@ -53,7 +53,9 @@ def _register(role: str = "client") -> tuple[str, dict[str, str]]:
     email = f"{role}-{uuid4().hex[:8]}@example.com"
     resp = client.post(
         "/v1/auth/register",
-        json={"email": email, "password": "secret123", "display_name": role, "role": role},
+        json={
+            "age": 18, "privacy_accepted": True, "terms_accepted": True,
+            "email": email, "password": "secret123", "display_name": role, "role": role},
     )
     assert resp.status_code == 200, resp.text
     return email, {"Authorization": f"Bearer {resp.json()['access_token']}"}
@@ -235,7 +237,9 @@ class EntitlementsApiTest(unittest.TestCase):
         email = f"smuggle-{uuid4().hex[:8]}@example.com"
         resp = client.post(
             "/v1/auth/register",
-            json={"email": email, "password": "secret123", "display_name": "x", **smuggled},
+            json={
+                "age": 18, "privacy_accepted": True, "terms_accepted": True,
+                "email": email, "password": "secret123", "display_name": "x", **smuggled},
         )
         self.assertEqual(resp.status_code, 200, resp.text)
         self.assertEqual(_user(email).subscription_plan, "free")

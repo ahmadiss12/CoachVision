@@ -118,8 +118,16 @@ class SquatFeatureTests(unittest.TestCase):
 
     def test_live_squat_pipeline_uses_xgboost_without_replacing_counter(self):
         state = LiveSessionState("test-session", "squat", "intermediate")
-        result = process_pose_landmarks(state, sample_landmarks(), timestamp_ms=1000)
+        squatting = sample_landmarks()
+        for side in (0, 1):
+            squatting[23 + side] = [squatting[25 + side][0] - 0.2, 0.7, 1.0]  # Thighs level
+        with patch("time.time") as clock:
+            for frame in range(20):
+                clock.return_value = 1000 + frame / 15
+                pose = sample_landmarks() if frame < 5 else squatting
+                result = process_pose_landmarks(state, pose, timestamp_ms=1000 + frame * 67)
         self.assertEqual(result["kind"], "metrics")
+        self.assertEqual(result["state"], "DOWN")
         self.assertEqual(result["form_source"], "xgboost")
         self.assertIsNotNone(result["form_confidence"])
         self.assertEqual(len(result["form_probabilities"]), 6)

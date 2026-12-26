@@ -52,6 +52,7 @@ def _register(email: str, role: str) -> dict[str, str]:
     resp = client.post(
         "/v1/auth/register",
         json={
+            "age": 18, "privacy_accepted": True, "terms_accepted": True,
             "email": email,
             "password": "secret123",
             "display_name": email.split("@")[0],
@@ -82,7 +83,7 @@ class TrainerIsolationTest(unittest.TestCase):
             "/v1/trainer/invites", json={}, headers=self.trainer_a
         ).json()
         resp = client.post(
-            "/v1/invites/accept", json={"token": invite["token"]}, headers=self.client_c
+            "/v1/invites/accept", json={"sharingAccepted": True, "token": invite["token"]}, headers=self.client_c
         )
         self.assertEqual(resp.status_code, 200, resp.text)
 
@@ -94,7 +95,7 @@ class TrainerIsolationTest(unittest.TestCase):
 
     def test_02_trainer_cannot_accept_invites(self) -> None:
         resp = client.post(
-            "/v1/invites/accept", json={"token": "whatever"}, headers=self.trainer_b
+            "/v1/invites/accept", json={"sharingAccepted": True, "token": "whatever"}, headers=self.trainer_b
         )
         self.assertEqual(resp.status_code, 403)
 
@@ -114,11 +115,11 @@ class TrainerIsolationTest(unittest.TestCase):
             "/v1/trainer/invites", json={}, headers=self.trainer_a
         ).json()
         first = client.post(
-            "/v1/invites/accept", json={"token": invite["token"]}, headers=self.client_c
+            "/v1/invites/accept", json={"sharingAccepted": True, "token": invite["token"]}, headers=self.client_c
         )
         self.assertEqual(first.status_code, 200)
         second = client.post(
-            "/v1/invites/accept", json={"token": invite["token"]}, headers=self.client_d
+            "/v1/invites/accept", json={"sharingAccepted": True, "token": invite["token"]}, headers=self.client_d
         )
         self.assertEqual(second.status_code, 404)
 
@@ -136,7 +137,7 @@ class TrainerIsolationTest(unittest.TestCase):
         db.close()
 
         resp = client.post(
-            "/v1/invites/accept", json={"token": "expired-token-123"}, headers=self.client_d
+            "/v1/invites/accept", json={"sharingAccepted": True, "token": "expired-token-123"}, headers=self.client_d
         )
         self.assertEqual(resp.status_code, 410)
 
@@ -425,6 +426,7 @@ class TrainerIsolationTest(unittest.TestCase):
         resp = client.post(
             "/v1/auth/register",
             json={
+                "age": 18, "privacy_accepted": True, "terms_accepted": True,
                 "email": "sneaky@test.dev",
                 "password": "secret123",
                 "display_name": "sneaky",

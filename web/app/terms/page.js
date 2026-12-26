@@ -2,7 +2,7 @@ import Link from 'next/link';
 
 // Published publicly; linked from the app, the plans screen and the Play listing.
 const CONTACT_EMAIL = 'ahmaisma555@gmail.com';
-const LAST_UPDATED = '24 November 2026';
+const LAST_UPDATED = '23 December 2026';
 const MANAGE_SUBSCRIPTIONS_URL = 'https://play.google.com/store/account/subscriptions';
 
 const DESCRIPTION =
@@ -38,23 +38,23 @@ export default function TermsPage() {
       </p>
 
       <div className="callout warn">
-        <strong>CoachVision is not a medical device.</strong> Rep counts, form feedback,
-        readiness scores and suggested targets are general fitness guidance produced
-        automatically. They can be wrong, and they are not medical advice. Talk to a
-        qualified professional before starting a new exercise programme, especially if
-        you have an injury, a health condition, or are pregnant. Stop exercising if you
-        feel pain, dizziness or shortness of breath.
+        <strong>CoachVision is not a medical device.</strong> It does not diagnose,
+        treat, cure or prevent disease. Rep counts, form feedback, readiness scores
+        and suggested targets are estimates for general fitness and can be wrong.
+        They are not medical advice. Consult a healthcare professional for medical
+        advice, diagnosis or treatment and before starting a new exercise programme.
+        Stop exercising if you feel pain, dizziness or shortness of breath.
       </div>
 
-      <h2>1. Who we are</h2>
+      <h2>1. CoachVision support</h2>
       <p>
-        CoachVision is operated by an independent developer. Contact:{' '}
+        Contact CoachVision at{' '}
         <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
       </p>
 
       <h2>2. Who can use CoachVision</h2>
       <p>
-        You must be at least 13 years old. If you are under the age of majority where
+        You must confirm you are at least 13 years old. If you are under the age of majority where
         you live, you need permission from a parent or guardian, and they must agree to
         these terms on your behalf, including for any purchase.
       </p>
@@ -82,7 +82,9 @@ export default function TermsPage() {
         <li>
           A client links to a trainer only by accepting their invitation, and either side
           can end the link at any time. While linked, the trainer can see the
-          client&apos;s workout results and messages, as described in the privacy policy.
+          athlete’s name, email, live metrics, workout history, recorded body weight,
+          weight lifted and coaching messages. Athletes can unlink in My coach.
+          Administrators can observe live metrics without a coaching link.
         </li>
         <li>
           Trainers are independent. They are responsible for the programmes and advice
@@ -94,17 +96,27 @@ export default function TermsPage() {
         </li>
       </ul>
 
-      <h2>6. Acceptable use</h2>
-      <p>Do not:</p>
+      <h2 id="community-guidelines">6. Community guidelines</h2>
+      <p>These rules apply to messages, profiles and training programs.</p>
       <ul>
-        <li>break the law, or use CoachVision to harass, threaten or harm anyone;</li>
-        <li>send unlawful, abusive or sexual content in messages;</li>
-        <li>
-          try to get around plan limits or security, access other people&apos;s data, or
-          interfere with the service;
-        </li>
-        <li>scrape, copy or resell the service, or use automated tools to access it.</li>
+        <li>Respect boundaries. Do not harass, threaten, discriminate or shame anyone.</li>
+        <li>Do not share sexual, exploitative, violent or illegal material. Never solicit inappropriate contact with minors.</li>
+        <li>Do not impersonate others, send spam, promote unsafe training or share someone else’s personal information without permission.</li>
+        <li>Do not evade blocks, plan limits or security controls, access another account, scrape data or resell the service.</li>
       </ul>
+      <p>
+        Use Report on a received message to flag abuse before leaving the chat.
+        Block user stops messages and ends coaching. After unblocking, you need
+        a new invitation to reconnect. To unlink without blocking, choose
+        Disconnect coach in My coach.
+        You can also email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+        Include the account involved and approximate time. Leave out passwords
+        and unrelated health information.
+      </p>
+      <p>
+        We filter messages before delivery. Administrators may review reported messages and reasons, remove abusive
+        content, restrict access or suspend accounts for violations.
+      </p>
 
       <h2>7. Your data and content</h2>
       <p>

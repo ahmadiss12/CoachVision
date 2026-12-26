@@ -1,3 +1,6 @@
+import { useIsFocused, useNavigation } from '@react-navigation/native';
+import { withdrawLiveAnalysis } from '../services/live-permission';
+import { hasLiveConsent, revokeLiveConsent } from '../services/workout-privacy';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -10,6 +13,7 @@ import {
     View,
 } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Speech from 'expo-speech';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,6 +24,7 @@ import { getExerciseMetadata } from '../constants/exercise-metadata';
 import { useAppState, useLiveMetrics } from '../state/app-state';
 import { colors, getThemeColors } from '../theme/colors';
 import { PrimaryButton } from '../components/PrimaryButton';
+import { confirmAction } from '../services/dialogs';
 
 // Pace iOS once in the camera loop. A second 60 ms gate on the JS thread
 // drops valid updates when the WebView delivers them a few ms apart.
@@ -78,44 +83,22 @@ function getFormTone(metrics, liveStatus, webStatus) {
     }
     const feedback = String(metrics.feedback || '').toLowerCase();
     const formName = String(metrics.formName || '').toLowerCase();
-    const combined = `${feedback} ${formName}`;
     const confidence = Number(metrics.confidence);
+    // The server names the form. Most feedback is guidance ("Lower with control"),
+    // so its words alone must not make good form look wrong.
+    const isWrong = Boolean(formName) && formName !== 'correct';
 
-    if (
-        combined.includes('no person') ||
-        combined.includes('no pose') ||
-        combined.includes('not detected') ||
-        combined.includes('step back') ||
-        combined.includes('lost pose') ||
-        combined.includes('unsafe') ||
-        combined.includes('wrong') ||
-        combined.includes('broken') ||
-        combined.includes('collapse') ||
-        combined.includes('sag') ||
-        combined.includes("don't")
-    ) {
+    if (feedback.includes('no person') || (isWrong && feedback.includes("don't"))) {
         return 'danger';
     }
     if (Number.isFinite(confidence) && confidence > 0 && confidence < 0.35) {
         return 'danger';
     }
-    if (
-        (Number.isFinite(confidence) && confidence > 0 && confidence < 0.6) ||
-        (formName && formName !== 'correct') ||
-        combined.includes('adjust') ||
-        combined.includes('shallow') ||
-        combined.includes('deeper') ||
-        combined.includes('lean') ||
-        combined.includes('chest') ||
-        combined.includes('knees') ||
-        combined.includes('heels') ||
-        combined.includes('control') ||
-        combined.includes('straighten') ||
-        combined.includes('align')
-    ) {
+    if (isWrong || (Number.isFinite(confidence) && confidence > 0 && confidence < 0.6)) {
         return 'warning';
     }
-    return 'good';
+    // Not in the starting position yet: there is no form to praise.
+    return String(metrics.state || '').toUpperCase() === 'IDLE' ? 'idle' : 'good';
 }
 
 const POSE_WEBVIEW_HTML = String.raw`<!doctype html>
@@ -389,6 +372,10 @@ const POSE_WEBVIEW_HTML = String.raw`<!doctype html>
           frameRate: { ideal: 30, max: 30 }
         }
       });
+      if (cameraStopped) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
       video.srcObject = stream;
       await video.play();
       post({
@@ -435,7 +422,15 @@ const POSE_WEBVIEW_HTML = String.raw`<!doctype html>
       return SCORING_FPS && deadline > now - period ? deadline + period : now + period;
     }
 
+    let cameraStopped = false;
+    window.stopWorkoutCamera = function () {
+      cameraStopped = true;
+      video.srcObject?.getTracks().forEach(track => track.stop());
+      video.srcObject = null;
+    };
+
     function runPoseLoop(now) {
+      if (cameraStopped) return;
       requestAnimationFrame(runPoseLoop);
       if (!landmarker || video.readyState < 2) {
         return;
@@ -519,20 +514,6 @@ const POSE_WEBVIEW_HTML = String.raw`<!doctype html>
 </body>
 </html>`;
 
-function feedbackTone(message) {
-    if (!message) {
-        return colors.textSecondary;
-    }
-    const lower = message.toLowerCase();
-    if (message.includes('!') || lower.includes("don't") || lower.includes('no pose')) {
-        return '#f87171';
-    }
-    if (lower.includes('good') || lower.includes('great')) {
-        return '#4ade80';
-    }
-    return '#fbbf24';
-}
-
 const CHIP_TONES = {
     wait: { color: '#fbbf24', icon: 'hourglass-outline' },
     ready: { color: '#38bdf8', icon: 'scan-outline' },
@@ -541,8 +522,19 @@ const CHIP_TONES = {
     danger: { color: '#ef4444', icon: 'warning-outline' },
 };
 
+// The counters' own names for the phases, in words people know.
+const PHASE_LABELS = {
+    IDLE: 'Ready', STANDING: 'Standing', DESCENDING: 'Going down', DOWN: 'Down', ASCENDING: 'Going up', UP: 'Up',
+    CLOSED: 'Closed', OPENING: 'Opening', OPEN: 'Open', CLOSING: 'Closing',
+    LEFT_UP: 'Left up', LEFT_DOWN: 'Left down', RIGHT_UP: 'Right up', RIGHT_DOWN: 'Right down',
+    PLANK: 'Plank', HOLDING: 'Holding', BROKEN: 'Hold lost',
+};
+
 /** The one status chip: what is happening now, in plain words. */
-function getStatusChip({ liveStatus, webStatus, formTone, isRunning, cameraReady, ai, aiReady }) {
+function getStatusChip({ isEnding, liveStatus, webStatus, formTone, isRunning, cameraReady, ai, aiReady, feedback }) {
+    if (isEnding) {
+        return { text: 'Saving…', ...CHIP_TONES.wait };
+    }
     if (webStatus === 'error' && !cameraReady) {
         return { text: 'Camera problem', ...CHIP_TONES.danger };
     }
@@ -560,6 +552,12 @@ function getStatusChip({ liveStatus, webStatus, formTone, isRunning, cameraReady
     }
     const training = isRunning && (liveStatus === 'live' || liveStatus === 'demo');
     if (training) {
+        if (/no person/i.test(feedback)) {
+            return { text: "Can't see you", ...CHIP_TONES.danger };
+        }
+        if (formTone === 'idle') {
+            return { text: 'Get into position', ...CHIP_TONES.ready };
+        }
         if (formTone === 'danger') {
             return { text: 'Fix form', ...CHIP_TONES.danger };
         }
@@ -698,6 +696,36 @@ function CameraStatusOverlay({ webStatus, cameraReady }) {
 }
 
 export function WorkoutLiveScreen() {
+    const { currentSession } = useAppState();
+    const focused = useIsFocused();
+    const navigation = useNavigation();
+    useEffect(() => navigation.addListener('beforeRemove', () => {
+        revokeLiveConsent(currentSession);
+    }), [navigation, currentSession]);
+    const router = useRouter();
+    useEffect(() => {
+        if (!focused) revokeLiveConsent(currentSession);
+    }, [focused, currentSession]);
+    if (!focused || !hasLiveConsent(currentSession)) {
+        return (
+          <SafeAreaView>
+            <Text>Live analysis requires consent for this workout.</Text>
+            <PrimaryButton title="Workout setup" onPress={() => router.replace('/(app)/workout-setup')} />
+          </SafeAreaView>
+        );
+    }
+    return <ConsentedWorkout key={currentSession.sessionId} />;
+}
+
+function ConsentedWorkout() {
+    // Nobody touches the phone during a set, so it would lock and stop the camera.
+    // If the device refuses, the workout goes on without it.
+    useEffect(() => {
+        activateKeepAwakeAsync('workout').catch(() => {});
+        return () => {
+            deactivateKeepAwake('workout').catch(() => {});
+        };
+    }, []);
     const router = useRouter();
     const webViewRef = useRef(null);
     const streamRef = useRef(null);
@@ -725,8 +753,11 @@ export function WorkoutLiveScreen() {
     // Changing the key reloads the camera page, for "Try again".
     const [webViewKey, setWebViewKey] = useState(0);
     const [isLeaveOpen, setIsLeaveOpen] = useState(false);
+    const [cameraStopped, setCameraStopped] = useState(false);
     const [isEnding, setIsEnding] = useState(false);
+    const endingRef = useRef(false);
     const {
+        authUser,
         authTokens,
         currentSession,
         updateMetrics,
@@ -765,6 +796,10 @@ export function WorkoutLiveScreen() {
     const primaryValue = Number.isFinite(Number(metrics.count)) ? Math.round(Number(metrics.count)) : 0;
     const progressPct = clampPercent(Number(metrics.progress ?? 0) * 100);
     const targetValue = Number(currentSession?.config?.targetReps ?? 0);
+    // Before the first Play, say where to stand for this exercise.
+    const message = isEnding
+        ? 'Saving your workout…'
+        : liveStatus === 'idle' ? `${exerciseMeta.cameraTip} Then press Play.` : metrics.feedback;
     const formTone = useMemo(() => getFormTone(metrics, liveStatus, webStatus), [metrics, liveStatus, webStatus]);
     const toneMeta = FORM_TONE_META[formTone] ?? FORM_TONE_META.idle;
     const progressColor = toneMeta.color;
@@ -773,7 +808,7 @@ export function WorkoutLiveScreen() {
     const cameraReady = shouldForceMock || webStatus === 'camera' || webStatus === 'ready';
     const aiReady = shouldForceMock || ai.phase === 'ready';
     const isConnecting = liveStatus === 'connecting';
-    const chip = getStatusChip({ liveStatus, webStatus, formTone, isRunning, cameraReady, ai, aiReady });
+    const chip = getStatusChip({ isEnding, liveStatus, webStatus, formTone, isRunning, cameraReady, ai, aiReady, feedback: metrics.feedback });
     const poseHtml = useMemo(
         () => POSE_WEBVIEW_HTML.replace('__AI_DELEGATE__', Platform.OS === 'android' ? 'CPU' : 'GPU'),
         [],
@@ -803,6 +838,7 @@ export function WorkoutLiveScreen() {
     }, [formTone]);
 
     useEffect(() => () => {
+        isRunningRef.current = false;
         clearTimeout(startTimerRef.current);
         streamRef.current?.stop();
         wsRef.current?.close();
@@ -854,19 +890,12 @@ export function WorkoutLiveScreen() {
         });
     }, []);
 
-    const handleLiveError = useCallback((message, code) => {
-        if (code === 'MODEL_MISSING') {
-            setLatestError('Pose model missing on server. Add pose_landmarker.task under backend/coachvision/ai/.');
-            setLiveStatus('error');
-            setIsRunning(false);
-            stopStreaming();
-            return;
-        }
+    const handleLiveError = useCallback((message) => {
         if (shouldForceMock) {
             beginMockStreaming(message || 'Using demo metrics (EXPO_PUBLIC_USE_MOCK_STREAM).');
             return;
         }
-        setLatestError(message || 'Live tracking connection failed. Check API URL and backend.');
+        setLatestError(message || 'Live tracking lost connection. Check your internet and try again.');
         setLiveStatus('error');
         setIsRunning(false);
         stopStreaming();
@@ -876,7 +905,7 @@ export function WorkoutLiveScreen() {
         const sessionId = currentSessionIdRef.current;
         const socket = wsRef.current;
         const now = Date.now();
-        if (!isRunningRef.current || !socket || !sessionId || !Array.isArray(payload.landmarks)) {
+        if (!hasLiveConsent(currentSession) || !isRunningRef.current || !socket || !sessionId || !Array.isArray(payload.landmarks)) {
             return;
         }
         if (now - lastLandmarkSentAtRef.current < LANDMARK_SEND_INTERVAL_MS) {
@@ -904,7 +933,7 @@ export function WorkoutLiveScreen() {
 
         poseInFlightRef.current += 1;
         lastLandmarkSentAtRef.current = now;
-    }, []);
+    }, [currentSession]);
 
     const handleWebViewMessage = useCallback((event) => {
         let payload = null;
@@ -950,9 +979,15 @@ export function WorkoutLiveScreen() {
         }
     }, [sendPoseLandmarks, setLatestError, updateMetrics]);
 
-    const start = async () => {
+    // Play carries on with the reps done so far; Restart begins again at 0.
+    const start = async ({ resume }) => {
         clearError();
         latestEndedSummaryRef.current = null;
+        if (resume && liveStatus === 'paused' && wsRef.current?.isOpen()) {
+            setLiveStatus('live');
+            setIsRunning(true);
+            return;
+        }
         setIsDemoMode(false);
         setLiveStatus('connecting');
         stopStreaming();
@@ -982,6 +1017,8 @@ export function WorkoutLiveScreen() {
             },
             onMetrics: (payload) => {
                 const now = Date.now();
+                // Before the display limit below: a cue is only sent once.
+                speakVoiceCue(payload.voice);
                 poseInFlightRef.current = Math.max(0, poseInFlightRef.current - 1);
                 const nextMetrics = {
                     count: payload.count,
@@ -1014,7 +1051,6 @@ export function WorkoutLiveScreen() {
                 }
                 lastUiUpdateAtRef.current = now;
                 updateMetrics(nextMetrics);
-                speakVoiceCue(payload.voice);
             },
             onNoPose: () => {
                 poseInFlightRef.current = Math.max(0, poseInFlightRef.current - 1);
@@ -1028,26 +1064,31 @@ export function WorkoutLiveScreen() {
                 pendingEndResolveRef.current?.(latestEndedSummaryRef.current);
                 pendingEndResolveRef.current = null;
             },
-            onError: (message, code) => {
+            onError: (message) => {
+                if (!hasLiveConsent(currentSession)) return;
                 poseInFlightRef.current = 0;
-                handleLiveError(message, code);
+                handleLiveError(message);
             },
         });
 
         try {
             await liveSocket.connect();
+            if (!hasLiveConsent(currentSession) || !webViewRef.current) {
+                liveSocket.close();
+                return;
+            }
             wsRef.current = liveSocket;
             const sent = liveSocket.send({
                 type: 'start',
+                resume,
                 poseFps: Platform.OS === 'ios' ? IOS_SCORING_FPS : undefined,
                 sessionId: currentSession.sessionId,
                 exerciseName: currentSession.config.exerciseName,
                 difficulty: currentSession.config.difficulty || 'beginner',
                 targetSets: currentSession.config.targetSets || 1,
                 targetReps: currentSession.config.targetReps || 1,
-                externalLoadKg: currentSession.config.readinessContext?.externalLoadKg ?? 0,
+                externalLoadKg: currentSession.config.externalLoadKg ?? 0,
                 bodyWeightKg: currentSession.config.readinessContext?.bodyWeightKg ?? null,
-                readinessContext: currentSession.config.readinessContext ?? {},
             });
             if (!sent) {
                 throw new Error('Unable to initialize live workout.');
@@ -1063,6 +1104,7 @@ export function WorkoutLiveScreen() {
         } catch (error) {
             wsRef.current = null;
             liveSocket.close();
+            if (!hasLiveConsent(currentSession)) return;
             handleLiveError(error?.message || 'Could not connect to live workout server.');
         }
     };
@@ -1074,7 +1116,15 @@ export function WorkoutLiveScreen() {
         setLiveStatus((prev) => (prev === 'live' || prev === 'demo' ? 'paused' : prev));
     };
 
+    const stopCamera = () => {
+        isRunningRef.current = false;
+        webViewRef.current?.injectJavaScript('window.stopWorkoutCamera?.(); true;');
+        setCameraStopped(true);
+    };
+
     const leaveWorkout = () => {
+        revokeLiveConsent(currentSession);
+        stopCamera();
         stopStreaming();
         Speech.stop();
         setIsRunning(false);
@@ -1119,6 +1169,17 @@ export function WorkoutLiveScreen() {
         endSession();
     };
 
+    // Ending with nothing counted would save an empty workout, so that is leaving.
+    const requestEnd = () => (primaryValue > 0 ? endSession() : requestLeave());
+
+    const restart = () => {
+        if (primaryValue === 0) {
+            start({ resume: false });
+            return;
+        }
+        confirmAction('Start again from 0?', `The ${doneText} so far won't be saved.`, 'Start again', () => start({ resume: false }));
+    };
+
     const requestLeaveRef = useRef(requestLeave);
     requestLeaveRef.current = requestLeave;
     useEffect(() => {
@@ -1130,10 +1191,10 @@ export function WorkoutLiveScreen() {
     }, []);
 
     const endSession = async () => {
-        if (isEnding) {
-            return;
-        }
+        if (endingRef.current) return;
+        endingRef.current = true;
         setIsEnding(true);
+        stopCamera();
         stopStreaming();
         Speech.stop();
         setIsRunning(false);
@@ -1151,39 +1212,39 @@ export function WorkoutLiveScreen() {
                         resolve(summary);
                     };
                 });
-                wsRef.current.send({ type: 'end', sessionId: currentSession.sessionId });
+                if (!wsRef.current.send({ type: 'end', sessionId: currentSession.sessionId })) {
+                    pendingEndResolveRef.current?.(latestEndedSummaryRef.current);
+                    pendingEndResolveRef.current = null;
+                }
                 endedSummary = await ackPromise;
             }
             const saved = await finishWorkout({ endedSummary });
-            if (!saved) {
-                // Not saved (finishWorkout shows why). Stay here so End can
-                // be pressed again; ending twice is safe on the server.
-                setIsEnding(false);
-                return;
-            }
+            if (!saved) return; // The error is shown with End available for retry.
             wsRef.current?.close();
             wsRef.current = null;
             router.replace('/(app)/session-summary');
         } catch (error) {
-            // Never leave the screen stuck with End and back both blocked.
-            setIsEnding(false);
             setLatestError(error?.message || "Couldn't save this workout. Try again.");
+        } finally {
+            endingRef.current = false;
+            setIsEnding(false);
         }
     };
-
     return (
       <View style={styles.root} role="main">
-        <WebView
+        {!cameraStopped ? <WebView
           ref={webViewRef}
           style={styles.webView}
           key={webViewKey}
           source={{ html: poseHtml, baseUrl: POSE_AI_BASE_URL }}
           originWhitelist={['*']}
+          onShouldStartLoadWithRequest={({ url }) =>
+            url === 'about:blank' || url === POSE_AI_BASE_URL || url === POSE_AI_BASE_URL + '/'}
           javaScriptEnabled
           domStorageEnabled
           allowsInlineMediaPlayback
           mediaPlaybackRequiresUserAction={false}
-          mediaCapturePermissionGrantType={Platform.OS === 'android' ? 'grant' : undefined}
+          mediaCapturePermissionGrantType={'grantIfSameHostElseDeny'}
           mixedContentMode="always"
           onMessage={handleWebViewMessage}
           onLoadEnd={() => {
@@ -1196,7 +1257,7 @@ export function WorkoutLiveScreen() {
               setWebStatus('error');
               setLatestError(event.nativeEvent.description || 'Camera AI view failed.');
           }}
-        />
+        /> : null}
 
         <SafeAreaView pointerEvents="box-none" style={styles.overlay}>
           <View pointerEvents="box-none" style={styles.topOverlay}>
@@ -1206,6 +1267,13 @@ export function WorkoutLiveScreen() {
               </View>
             ) : null}
 
+            <Pressable accessibilityRole="button" accessibilityLabel="Stop camera and withdraw consent" disabled={isEnding || cameraStopped} onPress={() => {
+                void withdrawLiveAnalysis(authUser?.id);
+                leaveWorkout();
+            }}
+              style={{ alignSelf: 'flex-end', backgroundColor: '#16191f', padding: 11, borderRadius: 14 }}>
+              <Text style={{ color: '#fff', fontWeight: '700' }}>Stop camera</Text>
+            </Pressable>
             <View style={styles.liveTopRow}>
               <Pressable
                 accessibilityLabel="Leave workout"
@@ -1217,7 +1285,7 @@ export function WorkoutLiveScreen() {
               </Pressable>
               <View style={styles.liveTopHudWrap}>
                 <LiveTopHud
-                  exerciseName={exerciseName}
+                  exerciseName={exerciseMeta.label || exerciseName}
                   difficulty={difficulty}
                   chip={chip}
                 />
@@ -1225,20 +1293,20 @@ export function WorkoutLiveScreen() {
             </View>
           </View>
 
-          <CameraStatusOverlay webStatus={webStatus} cameraReady={cameraReady} />
-          {cameraReady && !aiReady ? <AiStatusOverlay ai={ai} onRetry={retryAi} /> : null}
+          {!cameraStopped ? <CameraStatusOverlay webStatus={webStatus} cameraReady={cameraReady} /> : null}
+          {!cameraStopped && cameraReady && !aiReady ? <AiStatusOverlay ai={ai} onRetry={retryAi} /> : null}
 
           <View pointerEvents="box-none" style={styles.bottomOverlay}>
             <View style={[styles.bottomPanel, { borderColor: toneMeta.border }]}>
-              {metrics.feedback ? (
+              {message ? (
                 <View
                   style={[styles.feedbackCard, { backgroundColor: toneMeta.soft, borderColor: toneMeta.border }]}
                   accessibilityLiveRegion="polite"
                   aria-live="polite"
                 >
                   <Ionicons name={toneMeta.icon} size={18} color={toneMeta.color} aria-hidden />
-                  <Text style={[styles.feedbackText, { color: feedbackTone(metrics.feedback) }]} numberOfLines={2}>
-                    {metrics.feedback}
+                  <Text style={[styles.feedbackText, { color: toneMeta.color }]} numberOfLines={3}>
+                    {message}
                   </Text>
                 </View>
               ) : null}
@@ -1258,17 +1326,17 @@ export function WorkoutLiveScreen() {
                   </Text>
                 </View>
                 <View style={styles.sideMetrics}>
-                  <MiniMetric icon="body-outline" label="Phase" value={String(metrics.state || 'idle')} />
+                  <MiniMetric icon="body-outline" label="Phase" value={PHASE_LABELS[String(metrics.state).toUpperCase()] ?? 'Ready'} />
                   <MiniMetric
                     icon="analytics-outline"
                     label="Angle"
-                    value={`${Number(metrics.angle ?? 0).toFixed(0)} deg`}
+                    value={`${Number(metrics.angle ?? 0).toFixed(0)}°`}
                   />
                 </View>
               </View>
 
               <View style={styles.progressHeader}>
-                <Text style={styles.progressText}>Motion quality</Text>
+                <Text style={styles.progressText}>{isHold ? 'Hold progress' : 'Rep progress'}</Text>
                 <Text style={[styles.progressText, { color: progressColor }]}>{progressPct}%</Text>
               </View>
               <View style={styles.progressTrack}>
@@ -1284,12 +1352,12 @@ export function WorkoutLiveScreen() {
 
               <View style={styles.controls}>
                 <Pressable
-                  style={[styles.controlButton, (!aiReady || isConnecting) && styles.controlButtonDisabled]}
-                  onPress={start}
-                  disabled={!aiReady || isConnecting}
+                  style={[styles.controlButton, (cameraStopped || !aiReady || isConnecting) && styles.controlButtonDisabled]}
+                  onPress={() => (isRunning ? restart() : start({ resume: true }))}
+                  disabled={cameraStopped || !aiReady || isConnecting}
                   accessibilityRole="button"
                   accessibilityLabel={isConnecting ? 'Connecting' : isRunning ? 'Restart' : 'Play'}
-                  accessibilityState={{ disabled: !aiReady || isConnecting, busy: isConnecting }}
+                  accessibilityState={{ disabled: cameraStopped || !aiReady || isConnecting, busy: isConnecting }}
                 >
                   <Ionicons name={isConnecting ? 'hourglass-outline' : isRunning ? 'refresh' : 'play'} size={16} color={colors.textPrimary} />
                   <Text style={styles.controlText}>{isConnecting ? 'Connecting…' : isRunning ? 'Restart' : 'Play'}</Text>
@@ -1306,7 +1374,7 @@ export function WorkoutLiveScreen() {
                 </Pressable>
                 <Pressable
                   style={[styles.controlButton, styles.controlButtonDanger, isEnding && styles.controlButtonDisabled]}
-                  onPress={endSession}
+                  onPress={requestEnd}
                   disabled={isEnding}
                   accessibilityRole="button"
                   accessibilityLabel="End workout"
@@ -1338,7 +1406,7 @@ export function WorkoutLiveScreen() {
               <Text style={[styles.modalCopy, { color: dialogColors.textSecondary }]}>
                 {primaryValue > 0
                     ? `You've done ${doneText}. Save this workout to your history, or leave without saving.`
-                    : `You haven't done any ${isHold ? 'seconds' : 'reps'} yet. If you leave now, nothing is saved.`}
+                    : `You haven't done any ${isHold ? 'seconds' : 'reps'} yet. Leave now to stop tracking.`}
               </Text>
               <View style={styles.modalActions}>
                 {primaryValue > 0 ? (

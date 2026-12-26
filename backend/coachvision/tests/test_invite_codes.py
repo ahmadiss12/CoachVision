@@ -32,7 +32,9 @@ def _override_get_db():
 def _register(email: str, role: str) -> dict[str, str]:
     resp = client.post(
         "/v1/auth/register",
-        json={"email": email, "password": "secret123", "display_name": email.split("@")[0], "role": role},
+        json={
+            "age": 18, "privacy_accepted": True, "terms_accepted": True,
+            "email": email, "password": "secret123", "display_name": email.split("@")[0], "role": role},
     )
     assert resp.status_code == 200, resp.text
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
@@ -72,7 +74,16 @@ class InviteCodeApiTest(unittest.TestCase):
         return resp.json()
 
     def _accept(self, token: str, headers: dict) -> object:
-        return client.post("/v1/invites/accept", json={"token": token}, headers=headers)
+        return client.post("/v1/invites/accept", json={"sharingAccepted": True, "token": token}, headers=headers)
+
+    def test_consent_is_required_and_refusal_does_not_consume_invite(self):
+        code = self._invite()["token"]
+        headers = _register("codes.consent@test.dev", "client")
+        for extra in ({}, {"sharingAccepted": False}, {"sharingAccepted": "yes"}):
+            response = client.post("/v1/invites/accept", json={"token": code, **extra}, headers=headers)
+            self.assertEqual(response.status_code, 422)
+        self.assertEqual(client.get("/v1/me/trainers", headers=headers).json(), [])
+        self.assertEqual(self._accept(code, headers).status_code, 200)
 
     def test_new_codes_are_short_and_unique(self) -> None:
         codes = {self._invite()["token"] for _ in range(25)}

@@ -49,8 +49,10 @@ async function rawRequest(path, { method = 'GET', body, accessToken } = {}) {
 
   let payload = null;
   const contentType = response.headers.get('content-type') || '';
-  if (contentType.includes('application/json')) {
-    payload = await response.json();
+  // Deletes and blocks answer 204 with an empty body that is still labelled JSON.
+  const text = await response.text();
+  if (text && contentType.includes('application/json')) {
+    payload = JSON.parse(text);
   }
   if (!response.ok) {
     const message =
@@ -98,20 +100,14 @@ export async function api(path, options = {}) {
   }
 }
 
-/** ws:// (or wss://) URL for a backend WebSocket path, with the access token attached. */
-export function buildWsUrl(path, params = {}) {
-  const wsBase = API_ORIGIN.replace(/^http/i, 'ws');
-  const url = new URL(`${wsBase}${API_PREFIX}${path}`);
-  const tokens = loadTokens();
-  if (tokens?.accessToken) {
-    url.searchParams.set('token', tokens.accessToken);
-  }
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== null) {
-      url.searchParams.set(key, String(value));
-    }
-  }
-  return url.toString();
+// Send credentials inside the encrypted stream, never in the URL.
+export function openSocket(path) {
+  const base = API_ORIGIN.replace(/^http/i, 'ws');
+  const socket = new WebSocket(`${base}${API_PREFIX}${path}`);
+  socket.addEventListener('open', () => {
+    socket.send(JSON.stringify({ type: 'auth', token: loadTokens()?.accessToken }));
+  });
+  return socket;
 }
 
 export async function login(email, password) {

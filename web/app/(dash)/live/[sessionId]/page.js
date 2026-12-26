@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { PlanNotice } from '@/components/PlanNotice';
-import { buildWsUrl } from '@/lib/api';
+import { openSocket } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { planForFeature } from '@/lib/plans';
 import { ErrorBox } from '@/components/ErrorBox';
@@ -36,7 +36,7 @@ export default function LiveSessionPage() {
   useEffect(() => {
     if (!sessionId) return undefined;
 
-    const socket = new WebSocket(buildWsUrl(`/ws/observe/${sessionId}`));
+    const socket = openSocket(`/ws/observe/${sessionId}`);
     socketRef.current = socket;
 
     socket.onmessage = (event) => {

@@ -85,7 +85,9 @@ class _Case(unittest.TestCase):
         email = f"user-{uuid4().hex[:8]}@example.com"
         resp = client.post(
             "/v1/auth/register",
-            json={"email": email, "password": password, "display_name": "u"},
+            json={
+                "age": 18, "privacy_accepted": True, "terms_accepted": True,
+                "email": email, "password": password, "display_name": "u"},
         )
         self.assertEqual(resp.status_code, 200, resp.text)
         return email, resp.json()

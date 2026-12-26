@@ -311,7 +311,7 @@ const styles = StyleSheet.create({
         borderBottomWidth: StyleSheet.hairlineWidth,
     },
     infoLabel: { fontWeight: '700', fontSize: 13 },
-    infoValue: { fontWeight: '900', fontSize: 13, textTransform: 'capitalize' },
+    infoValue: { fontWeight: '900', fontSize: 13 },
     ratingRow: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
     ratingValue: { fontSize: 34, fontWeight: '900' },
     ratingOutOf: { fontSize: 13, fontWeight: '700' },

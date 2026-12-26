@@ -2,7 +2,7 @@
 
 from coachvision.services.fatigue_engine import predict_rule_v1
 from coachvision.services.fatigue_features import RollingFeatureSnapshot
-from coachvision.services.session_feedback_generator import _compose_summary
+from coachvision.services.session_feedback_generator import _add_rep_metric_issues, _compose_summary
 
 
 def _tired_snapshot() -> RollingFeatureSnapshot:
@@ -36,6 +36,25 @@ def test_unscored_set_is_not_praised():
     assert "Solid" not in text
     assert "couldn't score your form" in text
     assert "2 reps" in text
+
+
+def test_exercise_without_form_score_does_not_blame_the_camera():
+    text = _compose_summary(6, 0, {}, [], {}, has_form_score=False)
+    assert "6 reps" in text
+    assert "camera" not in text
+
+
+def test_good_squats_are_not_reported_as_incomplete():
+    # The counter ends a rep just after 155 degrees, the standing position.
+    good_rep = {"min_angle": 85, "max_angle": 156, "range_of_motion": 71, "duration": 2.5, "depth_quality": "good"}
+    issues = []
+    _add_rep_metric_issues("squat", good_rep, issues.append)
+    assert issues == []
+
+
+def test_flagged_set_reads_like_a_sentence():
+    text = _compose_summary(3, 67, {"a": 1}, ["a"], {"a": "Rushed reps"})
+    assert text.startswith("Completed 3 reps; overall score around 67/100. Main focus: rushed reps (once).")
 
 
 def test_low_score_without_flags_is_not_called_solid():

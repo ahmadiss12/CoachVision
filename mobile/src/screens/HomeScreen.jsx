@@ -122,6 +122,7 @@ function headline({ hasWorkouts, sessions, target }) {
     if (!hasWorkouts) {
         return "Let's get your first workout in.";
     }
+    if (!target) return 'Set a weekly goal in Settings whenever you’re ready.';
     if (sessions >= target) {
         return 'Week goal reached. Nice work.';
     }
@@ -152,9 +153,9 @@ export function HomeScreen() {
     const hasWorkouts = Boolean(newest) || sessionCount > 0;
     const totalSessions = Math.max(Number(sessionCount) || 0, history.length);
     const week = describeWeek(history, now);
-    const weeklyTarget = goals?.weeklyWorkoutTarget ?? 4;
-    const goalReached = week.sessions >= weeklyTarget;
-    const targetWeightLeft = profile && goals ? Number((profile.weightKg - goals.targetWeightKg).toFixed(1)) : null;
+    const weeklyTarget = goals?.weeklyWorkoutTarget ?? null;
+    const goalReached = weeklyTarget != null && week.sessions >= weeklyTarget;
+    const targetWeightLeft = profile?.weightKg != null && goals?.targetWeightKg != null ? Number((profile.weightKg - goals.targetWeightKg).toFixed(1)) : null;
     const latestBodyEntry = bodyMetrics[0];
     const checkInDue = !latestBodyEntry || now.getTime() - new Date(latestBodyEntry.date).getTime() > 7 * DAY_MS;
     const suggestion = buildSuggestedPlan({
@@ -172,7 +173,7 @@ export function HomeScreen() {
     const newestOutput = newest
         ? (newestIsHold ? `${formatDuration(newest.reps)} hold` : `${Math.round(Number(newest.reps) || 0)} reps`)
         : null;
-    const weightKg = Number(profile?.weightKg || latestBodyEntry?.weightKg || 0);
+    const weightKg = profile?.weightKg ?? latestBodyEntry?.weightKg ?? null;
 
     const openHistory = () => router.push('/(app)/history');
     const startWorkout = () => router.push('/(app)/workout-setup');
@@ -216,16 +217,16 @@ export function HomeScreen() {
         <View style={[styles.hero, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={[styles.heroTop, stackHero && styles.heroTopStacked]}>
             <ProgressRing
-              progress={week.sessions / Math.max(1, weeklyTarget)}
+              progress={weeklyTarget ? week.sessions / weeklyTarget : 0}
               color={goalReached ? colors.success : colors.brandAlt}
               trackColor={colors.surfaceAlt}
               accessible
               accessibilityRole="image"
-              accessibilityLabel={`${week.sessions} of ${weeklyTarget} workouts this week${goalReached ? ', goal reached' : ''}`}
+              accessibilityLabel={!weeklyTarget ? `${week.sessions} workouts this week` : `${week.sessions} of ${weeklyTarget} workouts this week${goalReached ? ', goal reached' : ''}`}
             >
               <Text style={[styles.ringValue, { color: colors.textPrimary }]}>
                 {week.sessions}
-                <Text style={[styles.ringTarget, { color: colors.textSecondary }]}>/{weeklyTarget}</Text>
+                <Text style={[styles.ringTarget, { color: colors.textSecondary }]}>{weeklyTarget ? `/${weeklyTarget}` : ''}</Text>
               </Text>
               <Text style={[styles.ringLabel, { color: colors.textSecondary }]}>
                 {goalReached ? 'goal reached' : 'this week'}

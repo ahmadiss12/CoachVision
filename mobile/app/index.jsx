@@ -27,17 +27,13 @@ function StartupError({ message, onRetry, themeMode }) {
 }
 
 export default function IndexRoute() {
-    const { isHydrating, isAuthenticated, needsOnboarding, needsGoalsOnboarding, startupError, retryStartup, themeMode } = useAppState();
+    const { isHydrating, isAuthenticated, startupError, retryStartup, themeMode } = useAppState();
     if (isHydrating)
         return null;
     if (startupError)
         return <StartupError message={startupError} onRetry={retryStartup} themeMode={themeMode} />;
     if (!isAuthenticated)
         return <Redirect href="/(auth)/welcome"/>;
-    if (needsOnboarding)
-        return <Redirect href="/(app)/onboarding-profile"/>;
-    if (needsGoalsOnboarding)
-        return <Redirect href="/(app)/onboarding-goals"/>;
     return <Redirect href="/(app)/(tabs)"/>;
 }
 

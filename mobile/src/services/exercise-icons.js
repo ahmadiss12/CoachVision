@@ -2,7 +2,7 @@
 // Names come from MaterialCommunityIcons (@expo/vector-icons).
 
 const ICONS = {
-    squat: 'human-capacity-decrease',
+    squat: 'kettlebell',
     pushup: 'gymnastics',
     lunge: 'walk',
     deadlift: 'weight',

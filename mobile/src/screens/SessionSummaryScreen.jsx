@@ -164,7 +164,7 @@ function FatigueOutlook({ prediction, summary, colors }) {
       <Card style={styles.card}>
         <SectionTitle icon="pulse-outline" title="Next-session outlook" colors={colors} />
         <View style={styles.outlookRow}>
-          <OutlookBox icon="battery-charging-outline" label="Ready /100" value={prediction.readinessScore} color={colors.brandAlt} colors={colors} />
+          <OutlookBox icon="battery-charging-outline" label="Estimate /100" value={prediction.readinessScore} color={colors.brandAlt} colors={colors} />
           <OutlookBox icon="warning-outline" label="How you feel" value={fatigueLabel(prediction.fatigueLevel)} color={fatigueColor(prediction.fatigueLevel, colors)} colors={colors} compact />
           <OutlookBox icon="flag-outline" label={`Next ${unitName}`} value={plan.targetReps} color={colors.success} colors={colors} />
         </View>
@@ -321,9 +321,9 @@ function EmptyLine({ icon, text, colors }) {
 
 export function SessionSummaryScreen() {
     const router = useRouter();
-    const { latestSummary, latestFeedback, latestFatiguePrediction, themeMode } = useAppState();
+    const { latestSummary, themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
-    const fatiguePrediction = latestSummary?.fatiguePrediction ?? latestFatiguePrediction;
+    const fatiguePrediction = latestSummary?.fatiguePrediction ?? null;
     const summaryMeta = getExerciseMetadata(latestSummary?.exerciseId ?? latestSummary?.exerciseName);
     const primaryStatLabel = summaryMeta.measurementType === 'hold' ? 'Seconds' : 'Reps';
     const exerciseLabel = summaryMeta.label || latestSummary?.exerciseName;
@@ -354,9 +354,10 @@ export function SessionSummaryScreen() {
                   </View>
                 </View>
                 <View style={styles.metricRow}>
-                  <MetricTile icon="repeat-outline" label={primaryStatLabel} value={latestSummary.reps} tone="brand" />
-                  <MetricTile icon="timer-outline" label="Duration" value={formatDuration(latestSummary.durationSec)} tone="info" />
+                  <MetricTile compact icon="repeat-outline" label={primaryStatLabel} value={latestSummary.reps} tone="brand" />
+                  <MetricTile compact icon="timer-outline" label="Duration" value={formatDuration(latestSummary.durationSec)} tone="info" />
                   <MetricTile
+                    compact
                     icon="trophy-outline"
                     label={isScored(latestSummary.score) ? 'Score' : 'Not scored'}
                     value={isScored(latestSummary.score) ? latestSummary.score : '—'}
@@ -371,8 +372,8 @@ export function SessionSummaryScreen() {
 
               <FatigueOutlook prediction={fatiguePrediction} summary={latestSummary} colors={colors} />
               <MistakeSummary
-                feedback={latestFeedback ?? latestSummary.feedback}
-                hideSummary={(latestFeedback ?? latestSummary.feedback)?.summaryText === latestSummary.notes}
+                feedback={latestSummary.feedback}
+                hideSummary={latestSummary.feedback?.summaryText === latestSummary.notes}
                 unscored={!isScored(latestSummary.score)}
                 colors={colors}
               />

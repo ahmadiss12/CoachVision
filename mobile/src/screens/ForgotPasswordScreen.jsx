@@ -91,7 +91,7 @@ export function ForgotPasswordScreen() {
     };
 
     return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <ScrollView automaticallyAdjustKeyboardInsets contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
           <View style={[styles.iconMark, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Ionicons name="key-outline" size={30} color={colors.brandAlt} />

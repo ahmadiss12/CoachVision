@@ -16,9 +16,10 @@ export function Sparkline({ points, width = 520, height = 120, color = 'var(--br
   const pad = 8;
   const min = Math.min(...values);
   const max = Math.max(...values);
-  const span = max - min || 1;
   const stepX = (width - pad * 2) / (values.length - 1);
-  const toY = (v) => height - pad - ((v - min) / span) * (height - pad * 2);
+  // Equal values run through the middle: at the bottom, a steady 100 looks like 0.
+  const share = (v) => (max === min ? 0.5 : (v - min) / (max - min));
+  const toY = (v) => height - pad - share(v) * (height - pad * 2);
 
   const coords = values.map((v, i) => [pad + i * stepX, toY(v)]);
   const path = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');

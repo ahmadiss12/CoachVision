@@ -30,6 +30,7 @@ from .schemas import (
 )
 from ..db.models import Exercise, ProgramAssignment, Session, SessionFeedback, User
 from ..db.session import get_db
+from ..services.ws_persistence import workout_duration_seconds
 
 router = APIRouter(prefix="/sessions")
 
@@ -76,7 +77,7 @@ def create_session(
         target_sets=payload.target_sets,
         target_reps=payload.target_reps,
         external_load_kg=payload.external_load_kg if access.weighted else None,
-        body_weight_kg=payload.body_weight_kg or current_user.weight_kg,
+        body_weight_kg=payload.body_weight_kg,
     )
     db.add(session)
     db.commit()
@@ -207,7 +208,7 @@ def end_session(
     now_utc = datetime.now(timezone.utc)
     session.ended_at = now_utc
     if session.started_at:
-        session.duration_seconds = max(0, int((now_utc - session.started_at).total_seconds()))
+        session.duration_seconds = workout_duration_seconds(session.started_at, now_utc)
     if payload is not None and payload.total_reps is not None:
         session.total_reps = payload.total_reps
     if payload is not None and payload.avg_form_score is not None:

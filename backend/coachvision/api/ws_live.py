@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import time
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 import orjson
-from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
+
+from .ws_auth import receive_access_token
 
 from coachvision.ai.counters.dispatcher import CONFIG_PRESETS, ExerciseType
 from coachvision.ai.squat_form_classifier import get_squat_form_classifier
@@ -18,14 +22,13 @@ from coachvision.api.plan_access import (
     exercise_access,
     exercise_locked_message,
 )
-from coachvision.core.security import decode_token
+from coachvision.api.deps import get_current_user
 from coachvision.db.models import Session as WorkoutSession, TrainerClient, User
 from coachvision.db.session import get_db
 from coachvision.realtime.connection_manager import live_registry
 from coachvision.realtime.contract import SCHEMA_VERSION, WsErrorCode
 from coachvision.realtime.pipeline import (
     LiveSessionState,
-    process_jpeg_frame,
     process_pose_landmarks,
 )
 from coachvision.services.ws_persistence import (
@@ -36,6 +39,28 @@ from coachvision.services.ws_persistence import (
 )
 
 router = APIRouter()
+
+# How long a paused or disconnected workout can still be carried on.
+RESUME_WINDOW_SECONDS = 15 * 60
+
+
+@dataclass
+class _Workout:
+    """A started workout. The counters outlive the connection, so a lost signal keeps the reps."""
+
+    state: LiveSessionState
+    socket: WebSocket | None  # None while nobody is connected
+    left_at: float = 0.0
+
+
+# In-process, like live_registry (single uvicorn worker).
+_workouts: dict[str, _Workout] = {}
+
+
+def _drop_expired_workouts() -> None:
+    oldest = time.monotonic() - RESUME_WINDOW_SECONDS
+    for key in [k for k, w in _workouts.items() if w.socket is None and w.left_at < oldest]:
+        del _workouts[key]
 
 
 def _j(payload: dict[str, Any]) -> dict[str, Any]:
@@ -100,6 +125,13 @@ def _optional_bounded_float(value: Any, *, min_value: float, max_value: float) -
     return max(min_value, min(max_value, parsed))
 
 
+def _whole_number(value: Any, default: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
 def _first_value(payload: dict[str, Any], *keys: str) -> Any:
     for key in keys:
         if key in payload:
@@ -107,18 +139,9 @@ def _first_value(payload: dict[str, Any], *keys: str) -> Any:
     return None
 
 
-def _authenticate(token: str) -> UUID:
-    """Decode the access token and return the user id; raises on any problem."""
-    payload = decode_token(token)
-    if payload.get("token_type") != "access":
-        raise ValueError("Invalid token type")
-    return UUID(str(payload["sub"]))
-
-
 @router.websocket("/ws/live")
 async def websocket_live(
     websocket: WebSocket,
-    token: str = Query(..., description="JWT access token"),
     db: DbSession = Depends(get_db),
 ) -> None:
     await websocket.accept()
@@ -136,9 +159,10 @@ async def websocket_live(
 
     try:
         try:
-            user_uuid = _authenticate(token)
-        except Exception as exc:  # noqa: BLE001
-            await _send_error(websocket, None, str(exc), WsErrorCode.INVALID_TOKEN)
+            user_uuid = get_current_user(await receive_access_token(websocket), db).id
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            await _send_error(websocket, None, "Invalid token", WsErrorCode.INVALID_TOKEN)
             await websocket.close(code=4401)
             return
 
@@ -171,8 +195,8 @@ async def websocket_live(
 
                 exercise_name = str(msg.get("exerciseName", "squat")).strip()
                 difficulty = str(msg.get("difficulty", "intermediate")).strip().lower()
-                target_sets = int(msg.get("targetSets", 1))
-                target_reps = int(msg.get("targetReps", 1))
+                target_sets = _whole_number(msg.get("targetSets"), 1)
+                target_reps = _whole_number(msg.get("targetReps"), 1)
                 readiness_context = msg.get("readinessContext")
                 if not isinstance(readiness_context, dict):
                     readiness_context = {}
@@ -249,6 +273,8 @@ async def websocket_live(
                     external_load_kg = None
                 full_form_breakdown = entitlements_for(user).has_feature("full_form_breakdown")
 
+                _drop_expired_workouts()
+                unfinished = _workouts.get(str(rest_uuid)) if msg.get("resume") is True else None
                 workout_id, err = load_or_create_workout_for_ws_start(
                     db,
                     user_id=user_uuid,
@@ -259,6 +285,7 @@ async def websocket_live(
                     target_reps=target_reps,
                     external_load_kg=external_load_kg,
                     body_weight_kg=body_weight_kg,
+                    from_zero=unfinished is None,
                 )
                 if err or workout_id is None:
                     db.rollback()
@@ -269,7 +296,7 @@ async def websocket_live(
 
                 active_id = workout_id
                 try:
-                    session_state = LiveSessionState(
+                    session_state = unfinished.state if unfinished else LiveSessionState(
                         session_id=str(workout_id),
                         exercise_name=exercise_id,
                         difficulty=difficulty,
@@ -287,6 +314,7 @@ async def websocket_live(
                 # off the event loop and finish before the phone starts streaming.
                 if exercise_id == "squat":
                     await asyncio.to_thread(get_squat_form_classifier().warm_up)
+                _workouts[str(workout_id)] = _Workout(session_state, websocket)
                 live_registry.register_session(str(workout_id), str(user_uuid), exercise_id)
                 await websocket.send_json(_j({"type": "started", "sessionId": str(workout_id)}))
                 continue
@@ -297,7 +325,6 @@ async def websocket_live(
 
             if msg.get("sessionId") != session_state.session_id and mtype in (
                 "pose",
-                "frame",
                 "reset",
                 "end",
             ):
@@ -338,51 +365,6 @@ async def websocket_live(
                 await live_registry.broadcast(session_state.session_id, metrics)
                 continue
 
-            if mtype == "frame":
-                timestamp_ms = msg.get("timestampMs")
-                if not isinstance(timestamp_ms, int):
-                    timestamp_ms = None
-
-                b64 = msg.get("imageJpegBase64")
-                if not b64 or not isinstance(b64, str):
-                    await _send_error(
-                        websocket,
-                        session_state.session_id,
-                        "missing_imageJpegBase64",
-                        WsErrorCode.BAD_MESSAGE,
-                    )
-                    continue
-                result = await asyncio.to_thread(
-                    process_jpeg_frame,
-                    session_state,
-                    b64,
-                    timestamp_ms,
-                )
-
-                if result["kind"] == "error":
-                    await _send_error(
-                        websocket, session_state.session_id, result["message"], result["code"]
-                    )
-                    continue
-
-                if result["kind"] == "no_pose":
-                    await websocket.send_json(
-                        _j(
-                            {
-                                "type": "noPose",
-                                "sessionId": result["session_id"],
-                                "serverTimingMs": result.get("timing_ms"),
-                            }
-                        )
-                    )
-                    continue
-
-                metrics = _metrics_message(result)
-                await _send_metrics(websocket, _for_owner(metrics))
-                # Observers are trainers whose own plan covers the full view.
-                await live_registry.broadcast(session_state.session_id, metrics)
-                continue
-
             if mtype == "reset":
                 session_state.reset_counters()
                 await websocket.send_json(
@@ -408,6 +390,7 @@ async def websocket_live(
                 await websocket.send_json(ended_message)
                 await live_registry.broadcast(session_state.session_id, ended_message)
                 live_registry.unregister_session(session_state.session_id)
+                _workouts.pop(session_state.session_id, None)
                 session_state = None
                 active_id = None
                 continue
@@ -422,13 +405,20 @@ async def websocket_live(
     except WebSocketDisconnect:
         pass
     finally:
+        workout = _workouts.get(session_state.session_id) if session_state is not None else None
+        if workout is not None and workout.socket is not websocket:
+            # The phone is already back on a newer connection, which owns the workout now.
+            session_state = active_id = None
         if session_state is not None:
+            if workout is not None:
+                workout.socket, workout.left_at = None, time.monotonic()
             # Client disconnected mid-workout: tell observers and clean up.
             await live_registry.broadcast(
                 session_state.session_id,
                 _j({"type": "ended", "sessionId": session_state.session_id, "summary": None}),
             )
             live_registry.unregister_session(session_state.session_id)
+        db.rollback()  # Clear any failed flush before reading the session again.
         abort_active_workout(db, active_id)
 
 
@@ -436,7 +426,6 @@ async def websocket_live(
 async def websocket_observe(
     websocket: WebSocket,
     session_id: str,
-    token: str = Query(..., description="JWT access token of a trainer or admin"),
     db: DbSession = Depends(get_db),
 ) -> None:
     """Read-only mirror of a client's live workout for their trainer.
@@ -449,17 +438,14 @@ async def websocket_observe(
     await websocket.accept()
 
     try:
-        payload = decode_token(token)
-        if payload.get("token_type") != "access":
-            raise ValueError("Invalid token type")
-        viewer_id = UUID(str(payload["sub"]))
+        viewer = get_current_user(await receive_access_token(websocket), db)
+        viewer_id = viewer.id
     except Exception:  # noqa: BLE001
         await _send_error(websocket, session_id, "Invalid token", WsErrorCode.INVALID_TOKEN)
         await websocket.close(code=4401)
         return
 
-    viewer = db.get(User, viewer_id)
-    if viewer is None or viewer.role not in ("trainer", "admin"):
+    if viewer.role not in ("trainer", "admin"):
         await _send_error(websocket, session_id, "Trainer or admin required", WsErrorCode.INVALID_TOKEN)
         await websocket.close(code=4403)
         return
@@ -495,7 +481,7 @@ async def websocket_observe(
 
     # Authorization is complete. Release the read transaction while observing.
     db.rollback()
-    live_registry.add_observer(session_id, websocket)
+    live_registry.add_observer(session_id, websocket, str(viewer_id))
     await websocket.send_json(
         _j(
             {

@@ -5,6 +5,7 @@ which proves the same requests are all allowed while it is on.
 """
 
 import unittest
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 from uuid import UUID, uuid4
@@ -59,7 +60,9 @@ class Account:
         self.email = f"{role}-{uuid4().hex[:10]}@example.com"
         resp = client.post(
             "/v1/auth/register",
-            json={"email": self.email, "password": "secret123", "display_name": role, "role": role},
+            json={
+                "age": 18, "privacy_accepted": True, "terms_accepted": True,
+                "email": self.email, "password": "secret123", "display_name": role, "role": role},
         )
         assert resp.status_code == 200, resp.text
         self.token = resp.json()["access_token"]
@@ -131,7 +134,7 @@ def _link(trainer: Account, client_account: Account):
     invite = client.post("/v1/trainer/invites", json={}, headers=trainer.headers)
     assert invite.status_code == 201, invite.text
     return client.post(
-        "/v1/invites/accept", json={"token": invite.json()["token"]}, headers=client_account.headers
+        "/v1/invites/accept", json={"sharingAccepted": True, "token": invite.json()["token"]}, headers=client_account.headers
     )
 
 
@@ -157,8 +160,11 @@ def _new_session(user: Account, exercise_id: str, **extra):
     )
 
 
+@contextmanager
 def _live_socket(user: Account):
-    return client.websocket_connect(f"/v1/ws/live?token={user.token}")
+    with client.websocket_connect("/v1/ws/live") as ws:
+        ws.send_json({"type": "auth", "token": user.token})
+        yield ws
 
 
 def _ws_start(user: Account, exercise: str, **extra) -> dict:
@@ -563,10 +569,10 @@ class TrainerLimitsTest(_PlanLimitsCase):
         ]
         late = Account()
         for token in tokens[:2]:
-            ok = client.post("/v1/invites/accept", json={"token": token}, headers=Account().headers)
+            ok = client.post("/v1/invites/accept", json={"sharingAccepted": True, "token": token}, headers=Account().headers)
             self.assertEqual(ok.status_code, 200, ok.text)
 
-        full = client.post("/v1/invites/accept", json={"token": tokens[2]}, headers=late.headers)
+        full = client.post("/v1/invites/accept", json={"sharingAccepted": True, "token": tokens[2]}, headers=late.headers)
         self.assertEqual(full.status_code, 409, full.text)
         db = TestingSessionLocal()
         invite = db.scalar(select(ClientInvite).where(ClientInvite.token == tokens[2]))
@@ -574,7 +580,7 @@ class TrainerLimitsTest(_PlanLimitsCase):
         db.close()
 
         trainer.set(subscription_plan="pro")
-        retry = client.post("/v1/invites/accept", json={"token": tokens[2]}, headers=late.headers)
+        retry = client.post("/v1/invites/accept", json={"sharingAccepted": True, "token": tokens[2]}, headers=late.headers)
         self.assertEqual(retry.status_code, 200, retry.text)
 
     def test_trainer_over_the_limit_keeps_existing_clients(self) -> None:
@@ -624,7 +630,8 @@ class TrainerLimitsTest(_PlanLimitsCase):
         self.addCleanup(live_registry.unregister_session, session_id)
 
         self.assertEqual(client.get("/v1/trainer/clients/live", headers=trainer.headers).json(), [])
-        with client.websocket_connect(f"/v1/ws/observe/{session_id}?token={trainer.token}") as ws:
+        with client.websocket_connect(f"/v1/ws/observe/{session_id}") as ws:
+            ws.send_json({"type": "auth", "token": trainer.token})
             reply = ws.receive_json()
             self.assertEqual(reply["code"], "PLAN_REQUIRED")
             with self.assertRaises(WebSocketDisconnect) as closed:
@@ -635,7 +642,8 @@ class TrainerLimitsTest(_PlanLimitsCase):
         trainer.set(subscription_plan="pro")
         live = client.get("/v1/trainer/clients/live", headers=trainer.headers).json()
         self.assertEqual([row["sessionId"] for row in live], [session_id])
-        with client.websocket_connect(f"/v1/ws/observe/{session_id}?token={trainer.token}") as ws:
+        with client.websocket_connect(f"/v1/ws/observe/{session_id}") as ws:
+            ws.send_json({"type": "auth", "token": trainer.token})
             self.assertEqual(ws.receive_json()["type"], "observing")
 
     def test_client_session_detail_follows_the_trainers_plan(self) -> None:
@@ -746,7 +754,8 @@ class EarlyAccessUnlocksEverythingTest(_PlanLimitsCase):
         live_registry.register_session(session_id, str(clients[0].id), "squat")
         self.addCleanup(live_registry.unregister_session, session_id)
         self.assertEqual(len(client.get("/v1/trainer/clients/live", headers=trainer.headers).json()), 1)
-        with client.websocket_connect(f"/v1/ws/observe/{session_id}?token={trainer.token}") as ws:
+        with client.websocket_connect(f"/v1/ws/observe/{session_id}") as ws:
+            ws.send_json({"type": "auth", "token": trainer.token})
             self.assertEqual(ws.receive_json()["type"], "observing")
 
 

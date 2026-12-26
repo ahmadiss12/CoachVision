@@ -9,12 +9,15 @@ from typing import Tuple, Optional, Dict, Any, List
 import time
 import numpy as np
 
-from ..utils.geometry import calculate_angle
+from ..utils.geometry import calculate_angle, torso_length
 from .interface import ExerciseCounter, RepCounterConfig
+from .leg_pairs import LegPairTracker
 from .reference_angles import (
     HIGH_KNEES_HIP_FLEXION_DEG,
     HIGH_KNEES_HIP_EXTENSION_DEG,
     HIGH_KNEES_BUFFER_DEG,
+    HIGH_KNEES_RAISED_HEIGHT,
+    HIGH_KNEES_LOWERED_HEIGHT,
 )
 
 
@@ -33,8 +36,9 @@ class HighKneesConfig(RepCounterConfig):
     """
     Configuration for high knees counter.
     """
-    # Knee height threshold (normalized y-coordinate difference from hip)
-    knee_height_threshold: float = 0.15   # How high knee should rise
+    # Knee height relative to the hip, in torso lengths (0 = hip height)
+    knee_raised_height: float = HIGH_KNEES_RAISED_HEIGHT
+    knee_lowered_height: float = HIGH_KNEES_LOWERED_HEIGHT
     
     hip_flexion_threshold: float = HIGH_KNEES_HIP_FLEXION_DEG
     hip_extension_threshold: float = HIGH_KNEES_HIP_EXTENSION_DEG
@@ -56,6 +60,8 @@ class HighKneesConfig(RepCounterConfig):
             
         if self.hip_extension_threshold <= self.hip_flexion_threshold:
             raise ValueError("hip_extension_threshold must be greater than hip_flexion_threshold")
+        if self.knee_raised_height <= self.knee_lowered_height:
+            raise ValueError("knee_raised_height must be greater than knee_lowered_height")
 
 class HighKneesCounter(ExerciseCounter):
     """
@@ -80,8 +86,7 @@ class HighKneesCounter(ExerciseCounter):
         self._last_right_knee_height = 0.0
         self._last_arm_position: Optional[Tuple[float, float]] = None
         
-        self._current_leg = None
-        self._last_leg_time = 0.0
+        self._legs = LegPairTracker()
         self._step_times: List[float] = []
         
         self._rep_start_time: Optional[float] = None
@@ -99,9 +104,8 @@ class HighKneesCounter(ExerciseCounter):
         # Form warnings
         self._form_warnings: List[str] = []
         
-        # Max heights
-        self._max_left_height = 0.0
-        self._max_right_height = 0.0
+        # Highest point of the latest lift of each knee
+        self._max_height: Dict[str, float] = {'left': 0.0, 'right': 0.0}
     
     @property
     def name(self) -> str:
@@ -142,12 +146,13 @@ class HighKneesCounter(ExerciseCounter):
         
         return left_angle, right_angle
     
-    def _calculate_knee_height(self, knee_pos: Tuple[float, float], hip_pos: Tuple[float, float]) -> float:
+    def _calculate_knee_height(self, landmarks: Dict[str, Tuple[float, float]], leg: str) -> float:
         """
-        Calculate how high knee is raised relative to hip.
-        Negative value means knee above hip.
+        Calculate knee height relative to the hip, in torso lengths.
+        0 = hip height, negative = below the hip.
         """
-        return hip_pos[1] - knee_pos[1]  # In image coords, smaller y = higher
+        # In image coords, smaller y = higher
+        return (landmarks[f'{leg}_hip'][1] - landmarks[f'{leg}_knee'][1]) / torso_length(landmarks)
     
     def _check_arm_drive(self, landmarks: Dict[str, Tuple[float, float]], raised_leg: str) -> bool:
         """
@@ -157,19 +162,15 @@ class HighKneesCounter(ExerciseCounter):
             landmarks: Current landmarks
             raised_leg: Which leg is raised ('left' or 'right')
         """
-        if raised_leg == 'left':
-            # Right arm should be forward
-            driving_arm_pos = landmarks['right_wrist']
-            shoulder_pos = landmarks['right_shoulder']
-        else:
-            # Left arm should be forward
-            driving_arm_pos = landmarks['left_wrist']
-            shoulder_pos = landmarks['left_shoulder']
+        # The raised knee shows which way the athlete faces
+        knee_forward = landmarks[f'{raised_leg}_knee'][0] - landmarks[f'{raised_leg}_hip'][0]
+        if abs(knee_forward) < 0.3 * torso_length(landmarks):
+            return True  # Facing the camera: "forward" cannot be seen
         
-        # Check if arm is forward of shoulder
-        arm_forward = driving_arm_pos[0] > shoulder_pos[0]  # In image coords, right is positive
+        arm = 'right' if raised_leg == 'left' else 'left'
+        arm_forward = landmarks[f'{arm}_wrist'][0] - landmarks[f'{arm}_shoulder'][0]
         
-        if not arm_forward:
+        if arm_forward * knee_forward < 0:
             self._form_warnings.append("Drive opposite arm for momentum")
             return False
         
@@ -194,14 +195,8 @@ class HighKneesCounter(ExerciseCounter):
             left_hip_angle, right_hip_angle = self._calculate_hip_angles(landmarks)
             
             # Calculate knee heights
-            left_knee_height = self._calculate_knee_height(
-                landmarks['left_knee'],
-                landmarks['left_hip']
-            )
-            right_knee_height = self._calculate_knee_height(
-                landmarks['right_knee'],
-                landmarks['right_hip']
-            )
+            left_knee_height = self._calculate_knee_height(landmarks, 'left')
+            right_knee_height = self._calculate_knee_height(landmarks, 'right')
             
         except KeyError as e:
             raise ValueError(f"Missing required landmark: {e}")
@@ -222,129 +217,60 @@ class HighKneesCounter(ExerciseCounter):
         self._last_left_knee_height = left_knee_height
         self._last_right_knee_height = right_knee_height
         
-        # Track max heights
-        self._max_left_height = max(self._max_left_height, left_knee_height)
-        self._max_right_height = max(self._max_right_height, right_knee_height)
-        
-        # Determine which knee is raised
-        left_raised = left_knee_height > self.config.knee_height_threshold
-        right_raised = right_knee_height > self.config.knee_height_threshold
+        # Update FSM
+        self._update_state(left_knee_height, right_knee_height, timestamp=time.time())
         
         # Check form
-        if left_raised:
-            self._check_arm_drive(landmarks, 'left')
-        elif right_raised:
-            self._check_arm_drive(landmarks, 'right')
-        
-        # Check knee height
-        target_height = self.config.knee_height_threshold
-        if left_raised and left_knee_height < target_height * 0.8:
-            self._form_warnings.append("Left knee higher - aim for waist height")
-        if right_raised and right_knee_height < target_height * 0.8:
-            self._form_warnings.append("Right knee higher - aim for waist height")
-        
-        # Update FSM
-        self._update_state(
-            left_raised=left_raised,
-            right_raised=right_raised,
-            left_angle=smoothed_left,
-            right_angle=smoothed_right,
-            timestamp=time.time()
-        )
+        for leg in ('left', 'right'):
+            if self._legs.raised[leg]:
+                self._check_arm_drive(landmarks, leg)
+                break
         
         # Return average hip angle as primary metric
         avg_angle = (smoothed_left + smoothed_right) / 2
         return self.count, self.state, avg_angle
     
-    def _update_state(self, left_raised: bool, right_raised: bool, 
-                     left_angle: float, right_angle: float, timestamp: float) -> None:
+    def _update_state(self, left_height: float, right_height: float, timestamp: float) -> None:
         """
-        Update FSM based on which knee is raised.
+        Update FSM based on the height of each knee.
         """
         cfg = self.config
+        heights = {'left': left_height, 'right': right_height}
         
         if self.state == HighKneesState.IDLE:
-            # IDLE -> STANDING: Person standing
-            if not left_raised and not right_raised:
+            # IDLE -> STANDING: Both feet down
+            if max(left_height, right_height) < cfg.knee_raised_height:
                 self.state = HighKneesState.STANDING
-                self._total_valid_frames += 1
-        
-        elif self.state == HighKneesState.STANDING:
-            # STANDING -> LEFT_UP: Left knee raises
-            if left_raised and not right_raised:
-                self.state = HighKneesState.LEFT_UP
-                self._rep_start_time = timestamp
-                self._current_leg = 'left'
-                self._max_left_height = self._last_left_knee_height
-                self._step_times.append(timestamp)
-            
-            # STANDING -> RIGHT_UP: Right knee raises
-            elif right_raised and not left_raised:
-                self.state = HighKneesState.RIGHT_UP
-                self._rep_start_time = timestamp
-                self._current_leg = 'right'
-                self._max_right_height = self._last_right_knee_height
-                self._step_times.append(timestamp)
-        
-        elif self.state == HighKneesState.LEFT_UP:
-            # LEFT_UP -> LEFT_DOWN: Left knee lowering
-            if not left_raised and self._current_leg == 'left':
-                self.state = HighKneesState.LEFT_DOWN
-            
-            # LEFT_UP -> STANDING: Aborted (both feet down)
-            elif not left_raised and not right_raised:
-                self.state = HighKneesState.STANDING
-                self._reset_rep_tracking()
-        
-        elif self.state == HighKneesState.LEFT_DOWN:
-            # LEFT_DOWN -> RIGHT_UP: Right knee raises (alternation)
-            if right_raised and not left_raised:
-                self.state = HighKneesState.RIGHT_UP
-                self._current_leg = 'right'
-                self._max_right_height = self._last_right_knee_height
-                self._step_times.append(timestamp)
-            
-            # LEFT_DOWN -> STANDING: Both feet down
-            elif not left_raised and not right_raised:
-                self.state = HighKneesState.STANDING
-                self._reset_rep_tracking()
-        
-        elif self.state == HighKneesState.RIGHT_UP:
-            # RIGHT_UP -> RIGHT_DOWN: Right knee lowering
-            if not right_raised and self._current_leg == 'right':
-                self.state = HighKneesState.RIGHT_DOWN
-            
-            # RIGHT_UP -> STANDING: Aborted
-            elif not left_raised and not right_raised:
-                self.state = HighKneesState.STANDING
-                self._reset_rep_tracking()
-        
-        elif self.state == HighKneesState.RIGHT_DOWN:
-            # RIGHT_DOWN -> LEFT_UP: Left knee raises (alternation)
-            if left_raised and not right_raised:
-                self.state = HighKneesState.LEFT_UP
-                self._current_leg = 'left'
-                self._max_left_height = self._last_left_knee_height
-                self._step_times.append(timestamp)
-                
-                # Each complete left-right cycle counts as 1 rep
-                if len(self._step_times) >= 2:
-                    self.count += 1
-                    self._rep_end_time = timestamp
-                    self._store_rep_metrics()
-                    self._reset_rep_tracking()
-                    self._step_times = [timestamp]  # Keep current step for next cycle
-            
-            # RIGHT_DOWN -> STANDING: Both feet down
-            elif not left_raised and not right_raised:
-                self.state = HighKneesState.STANDING
-                self._reset_rep_tracking()
+        else:
+            for leg, height in heights.items():
+                event = self._legs.update(
+                    leg,
+                    is_up=height > cfg.knee_raised_height,
+                    is_down=height < cfg.knee_lowered_height,
+                    timestamp=timestamp,
+                )
+                if event == 'up':
+                    self.state = HighKneesState.LEFT_UP if leg == 'left' else HighKneesState.RIGHT_UP
+                    self._step_times = (self._step_times + [timestamp])[-20:]
+                    self._max_height[leg] = height
+                elif event is not None:
+                    if not any(self._legs.raised.values()):
+                        self.state = HighKneesState.LEFT_DOWN if leg == 'left' else HighKneesState.RIGHT_DOWN
+                    # Each complete left+right pair counts as 1 rep
+                    if event == 'pair':
+                        self.count += 1
+                        self._rep_start_time = self._legs.pair_started_at
+                        self._rep_end_time = timestamp
+                        self._store_rep_metrics()
+                        self._reset_rep_tracking()
+                elif self._legs.raised[leg]:
+                    self._max_height[leg] = max(self._max_height[leg], height)
         
         self._total_valid_frames += 1
     
     def _store_rep_metrics(self) -> None:
         """Store metrics for the completed repetition (one left+right cycle)."""
-        if self._rep_start_time and self._rep_end_time and len(self._step_times) >= 2:
+        if self._rep_start_time is not None and self._rep_end_time is not None:
             duration = self._rep_end_time - self._rep_start_time
             cadence = 60.0 / (duration / 2) if duration > 0 else 0  # Steps per minute
             
@@ -352,9 +278,9 @@ class HighKneesCounter(ExerciseCounter):
                 'rep_number': len(self._rep_metrics) + 1,
                 'duration': duration,
                 'cadence': cadence,
-                'max_left_height': self._max_left_height,
-                'max_right_height': self._max_right_height,
-                'avg_height': (self._max_left_height + self._max_right_height) / 2,
+                'max_left_height': self._max_height['left'],
+                'max_right_height': self._max_height['right'],
+                'avg_height': (self._max_height['left'] + self._max_height['right']) / 2,
                 'form_issues': self._form_warnings.copy() if self._form_warnings else []
             })
     
@@ -362,9 +288,6 @@ class HighKneesCounter(ExerciseCounter):
         """Reset tracking variables for a new rep."""
         self._rep_start_time = None
         self._rep_end_time = None
-        self._current_leg = None
-        self._max_left_height = 0.0
-        self._max_right_height = 0.0
     
     def reset(self) -> None:
         """Reset counter to initial state."""
@@ -377,6 +300,8 @@ class HighKneesCounter(ExerciseCounter):
         self._left_hip_buffer.clear()
         self._right_hip_buffer.clear()
         self._step_times.clear()
+        self._legs.reset()
+        self._max_height = {'left': 0.0, 'right': 0.0}
         self._reset_rep_tracking()
         self._rep_metrics = []
         self._form_warnings = []

@@ -30,6 +30,10 @@ def _clean_display_name(value: str) -> str:
 
 
 class RegisterRequest(BaseModel):
+    # Eligibility is checked at signup, independently of optional profile data.
+    age: int = Field(strict=True, ge=13, le=130)
+    privacy_accepted: bool = Field(strict=True)
+    terms_accepted: bool = Field(strict=True)
     email: str
     password: str = Field(min_length=6)
     display_name: str = Field(min_length=1)
@@ -39,6 +43,14 @@ class RegisterRequest(BaseModel):
     @classmethod
     def _name_is_trimmed(cls, value: str) -> str:
         return _clean_display_name(value)
+
+    @field_validator("email")
+    @classmethod
+    def _email_can_receive_mail(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", cleaned):
+            raise ValueError("Enter a valid email address.")
+        return cleaned
 
 
 class LoginRequest(BaseModel):
@@ -237,6 +249,7 @@ class InviteResponse(BaseModel):
 
 
 class InviteAcceptRequest(BaseModel):
+    sharing_accepted: bool = Field(strict=True, alias="sharingAccepted")
     # An 8-character code ("K7QF-4MZ2", any case, spaces or dashes allowed)
     # or an older long token typed exactly.
     token: str = Field(min_length=1, max_length=200)

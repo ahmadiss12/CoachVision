@@ -99,24 +99,24 @@ export function ProfileScreen() {
           <>
             <View style={styles.metricGrid}>
               <View style={styles.metricRow}>
-                <MetricTile icon="resize-outline" label="Height" value={profile ? `${profile.heightCm} cm` : '--'} tone="info" />
-                <MetricTile icon="scale-outline" label="Weight" value={profile ? `${profile.weightKg} kg` : '--'} tone="brand" />
+                <MetricTile icon="resize-outline" label="Height" value={profile?.heightCm != null ? `${profile.heightCm} cm` : '--'} tone="info" />
+                <MetricTile icon="scale-outline" label="Weight" value={profile?.weightKg != null ? `${profile.weightKg} kg` : '--'} tone="brand" />
               </View>
               <View style={styles.metricRow}>
-                <MetricTile icon="water-outline" label="Body fat" value={profile ? `${profile.bodyFatPercent}%` : '--'} tone="warning" />
-                <MetricTile icon="speedometer-outline" label="BMI" value={profile ? `${profile.bmi}` : '--'} tone="success" />
+                <MetricTile icon="water-outline" label="Body fat" value={profile?.bodyFatPercent != null ? `${profile.bodyFatPercent}%` : '--'} tone="warning" />
+                <MetricTile icon="speedometer-outline" label="BMI" value={profile?.bmi != null ? `${profile.bmi}` : '--'} tone="success" />
               </View>
             </View>
 
             <Card style={styles.infoCard}>
               <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Profile details</Text>
               <InfoRow icon="calendar-outline" label="Date of birth" value={formatBirthDate(profile?.dateOfBirth)} colors={colors}/>
-              <InfoRow icon="hourglass-outline" label="Age" value={profile ? `${profile.age}` : '--'} colors={colors}/>
+              <InfoRow icon="hourglass-outline" label="Age" value={profile?.age != null ? `${profile.age}` : '--'} colors={colors}/>
             </Card>
 
             <View style={styles.actions}>
-              <PrimaryButton icon="create-outline" title="Edit body data" variant="secondary" onPress={() => router.push('/(app)/profile-edit')} style={styles.actionButton}/>
-              <PrimaryButton icon="analytics-outline" title="Track progress" onPress={() => router.push('/(app)/body-progress')} style={styles.actionButton}/>
+              <PrimaryButton icon="create-outline" title="Edit data" accessibilityLabel="Edit body data" variant="secondary" onPress={() => router.push('/(app)/profile-edit')} style={styles.actionButton}/>
+              <PrimaryButton icon="analytics-outline" title="Progress" accessibilityLabel="Track progress" onPress={() => router.push('/(app)/body-progress')} style={styles.actionButton}/>
             </View>
           </>
         ) : null}

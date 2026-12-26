@@ -27,6 +27,9 @@ export function RegisterScreen() {
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [role, setRole] = useState('client');
+    const [age, setAge] = useState('');
+    const [privacyAccepted, setPrivacyAccepted] = useState(false);
+    const [termsAccepted, setTermsAccepted] = useState(false);
     const [fieldErrors, setFieldErrors] = useState({});
     // A mismatch shows under Confirm while typing, once it is as long as the password.
     const confirmError = fieldErrors.confirmPassword || getLiveConfirmError(password, confirmPassword);
@@ -40,11 +43,14 @@ export function RegisterScreen() {
     const handleRegister = async () => {
         clearError();
         const errors = getRegisterErrors({ name, email, password, confirmPassword });
+        if (!/^\d{1,3}$/.test(age) || Number(age) < 13 || Number(age) > 130) {
+            errors.age = 'Enter your age in years. You must be at least 13.';
+        }
         setFieldErrors(errors);
-        if (Object.keys(errors).length > 0) {
+        if (!privacyAccepted || !termsAccepted || Object.keys(errors).length > 0) {
             return;
         }
-        const user = await register({ email: email.trim(), password, role, displayName: name.trim() });
+        const user = await register({ age: Number(age), privacyAccepted, termsAccepted, email: email.trim(), password, role, displayName: name.trim() });
         if (user) {
             if (user.role === 'client') {
                 router.replace('/(app)/onboarding-profile');
@@ -54,7 +60,7 @@ export function RegisterScreen() {
         }
     };
     return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <ScrollView automaticallyAdjustKeyboardInsets contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
           <View style={[styles.iconMark, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Ionicons name="person-add-outline" size={30} color={colors.brandAlt} />
@@ -131,6 +137,14 @@ export function RegisterScreen() {
             error={confirmError}
           />
 
+          <Input icon="calendar-outline" label="Age in years" keyboardType="number-pad"
+            value={age} onChangeText={editField('age', setAge)} error={fieldErrors.age}
+            hint="You must be at least 13. Your age is checked at signup and isn't saved to your profile." />
+          <Text style={[styles.consent, { color: colors.textSecondary }]}>
+            If you are a minor, ask a parent or guardian to review and agree with you.
+          </Text>
+          <Agreement title="Privacy Policy" path={LEGAL_PAGES.privacy} checked={privacyAccepted} setChecked={setPrivacyAccepted} colors={colors}/>
+          <Agreement title="Terms of Use" path={LEGAL_PAGES.terms} checked={termsAccepted} setChecked={setTermsAccepted} colors={colors}/>
           <FormNotice message={latestError} />
 
           <FormErrorSummary message={describeFieldErrors(fieldErrors)} />
@@ -142,18 +156,8 @@ export function RegisterScreen() {
             accessibilityLabel="Create account"
             onPress={handleRegister}
             busy={isBusy}
+            disabled={!privacyAccepted || !termsAccepted}
           />
-          <Text style={[styles.consent, { color: colors.textSecondary }]}>
-            CoachVision is free to use. By creating an account you agree to our{' '}
-            <Text
-              accessibilityRole="link"
-              onPress={() => openLegalPage(LEGAL_PAGES.privacy)}
-              style={[styles.link, { color: colors.brandAlt }]}
-            >
-              Privacy Policy
-            </Text>
-            .
-          </Text>
         </Card>
 
         <View style={styles.captionRow}>
@@ -169,6 +173,22 @@ export function RegisterScreen() {
         </View>
       </ScrollView>
     </SafeAreaView>);
+}
+
+function Agreement({ title, path, checked, setChecked, colors }) {
+    return (
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Pressable accessibilityRole="checkbox" role="checkbox" accessibilityLabel={`I agree to the ${title}`}
+          accessibilityState={{ checked }} aria-checked={checked} onPress={() => setChecked(!checked)}
+          style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Ionicons name={checked ? 'checkbox' : 'square-outline'} size={24} color={colors.brandAlt}/>
+          <Text style={{ color: colors.textPrimary }}>I agree to the </Text>
+        </Pressable>
+        <Pressable accessibilityRole="link" onPress={() => openLegalPage(path)} style={[styles.textLink, { flexShrink: 1 }]}>
+          <Text style={[styles.link, { color: colors.brandAlt }]}>{title}</Text>
+        </Pressable>
+      </View>
+    );
 }
 
 function RoleOption({ icon, title, subtitle, selected, colors, onPress }) {

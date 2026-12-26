@@ -27,7 +27,7 @@ not your real one.
 - [ ] B2. Close the app, turn Wi-Fi and data off, open it: "Can't reach CoachVision" with Try again and "You're still signed in." Turn Wi-Fi on, press Try again: Home opens.
 - [ ] B3. Force-close and reopen: still signed in.
 - [ ] B4. Log out, then log in with a wrong password: a clear error, no crash. Log in with the right one: Home. (you)
-- [ ] B5. Sign up a new account: profile questions, then goals, then Home. (you)
+- [ ] B5. Sign up a new account: reject ages below 13. At 13+, skip measurements and goals and reach Home. (you)
 - [ ] B6. Forgot password: the reset email arrives (needs email set up on Render). (you)
 
 ## C. Moving around
@@ -42,7 +42,7 @@ not your real one.
 
 - [ ] D1. Workout tab, Start new workout: the exercise list shows photos.
 - [ ] D2. Pick Squat: "Choose intensity" and "How you feel today" appear, then Start live session.
-- [ ] D3. Fresh install: the camera permission question appears. Deny it: the app explains why it needs the camera. (you)
+- [ ] D3. Fresh install: decline processing consent and confirm the camera stays off. Retry, agree and check the camera permission prompt. Deny it: the app explains why it needs the camera. (you)
 - [ ] D4. The AI says "Ready, press Play" within about 8 seconds (after the first download).
 - [ ] D5. Play shows "Connecting…" and goes live within about 5 seconds. With nobody in view it says no person is detected.
 - [ ] D6. Back before Play leaves at once, without a question.

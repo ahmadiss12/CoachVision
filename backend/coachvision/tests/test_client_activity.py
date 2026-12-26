@@ -29,7 +29,9 @@ def _override_get_db():
 def _register(email: str, role: str) -> dict[str, str]:
     resp = client.post(
         "/v1/auth/register",
-        json={"email": email, "password": "secret123", "display_name": email.split("@")[0], "role": role},
+        json={
+            "age": 18, "privacy_accepted": True, "terms_accepted": True,
+            "email": email, "password": "secret123", "display_name": email.split("@")[0], "role": role},
     )
     assert resp.status_code == 200, resp.text
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
@@ -79,7 +81,7 @@ class ClientActivityTest(unittest.TestCase):
         cls.fresh = _register("activity.fresh@test.dev", "client")
         for headers in (cls.active, cls.lapsed, cls.fresh):
             code = client.post("/v1/trainer/invites", json={}, headers=cls.trainer).json()["token"]
-            assert client.post("/v1/invites/accept", json={"token": code}, headers=headers).status_code == 200
+            assert client.post("/v1/invites/accept", json={"sharingAccepted": True, "token": code}, headers=headers).status_code == 200
 
         active = _user_id("activity.active@test.dev")
         _workout(active, 1, 73)

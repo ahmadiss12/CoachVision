@@ -21,7 +21,7 @@ python -m uvicorn coachvision.main:app --reload --host 0.0.0.0 --port 8001
 ## Important Runtime Paths
 
 - REST API root: `/v1`
-- Live WebSocket: `/v1/ws/live?token=<access-token>`
+- Live WebSocket: `/v1/ws/live`
 - Optional server-side MediaPipe model: `coachvision/ai/pose_landmarker.task`
 
 The mobile app currently sends client-side pose landmarks, so the backend can run without the optional `.task` file. If you later send JPEG frames to the backend, add the MediaPipe model at that path.

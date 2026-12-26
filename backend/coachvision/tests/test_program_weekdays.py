@@ -42,7 +42,9 @@ def _register(role: str) -> tuple[dict[str, str], str]:
     email = f"{role}-{uuid4().hex[:8]}@test.dev"
     resp = client.post(
         "/v1/auth/register",
-        json={"email": email, "password": "secret123", "display_name": "Sam", "role": role},
+        json={
+            "age": 18, "privacy_accepted": True, "terms_accepted": True,
+            "email": email, "password": "secret123", "display_name": "Sam", "role": role},
     )
     assert resp.status_code == 200, resp.text
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}, email

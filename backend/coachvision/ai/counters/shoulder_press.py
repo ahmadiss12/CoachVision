@@ -313,8 +313,6 @@ class ShoulderPressCounter(ExerciseCounter):
                 return "Press all the way up"
             return "Keep going"
         elif self.state == ShoulderPressState.UP:
-            if angle < cfg.extension_threshold - 10:
-                return "Fully extend arms at the top"
             return "Lower with control"
         elif self.state == ShoulderPressState.DESCENDING:
             if angle > cfg.flexion_threshold + 20:

@@ -49,7 +49,7 @@ export function ChangePasswordScreen() {
     };
 
     return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <ScrollView automaticallyAdjustKeyboardInsets contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <ScreenHeader showBack backHref="/(app)/(tabs)/settings" title="Change password" subtitle="You stay signed in here. Other devices are signed out." />
 
         {isDone ? (
