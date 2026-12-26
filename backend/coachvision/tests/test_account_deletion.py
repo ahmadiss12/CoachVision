@@ -89,6 +89,7 @@ def _register(email: str, role: str = "client") -> dict[str, str]:
     resp = client.post(
         "/v1/auth/register",
         json={
+            "age": 18, "privacy_accepted": True, "terms_accepted": True,
             "email": email,
             "password": PASSWORD,
             "display_name": email.split("@")[0],

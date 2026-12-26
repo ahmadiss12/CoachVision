@@ -32,8 +32,16 @@ def update_me(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> UserMeResponse:
-    data = payload.model_dump(exclude_none=True)
-    if "date_of_birth" in data:
+    # Omitted fields stay unchanged. Only optional profile and goal fields can be cleared.
+    clearable = {
+        "date_of_birth", "height_cm", "weight_kg", "body_fat_percent",
+        "target_weight_kg", "target_body_fat_percent", "weekly_workout_target",
+    }
+    data = {
+        key: value for key, value in payload.model_dump(exclude_unset=True).items()
+        if value is not None or key in clearable
+    }
+    if data.get("date_of_birth") is not None:
         try:
             data["date_of_birth"] = date.fromisoformat(data["date_of_birth"])
         except ValueError as exc:
@@ -41,6 +49,11 @@ def update_me(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="date_of_birth must be YYYY-MM-DD",
             ) from exc
+        dob = data["date_of_birth"]
+        today = datetime.now(timezone.utc).date()
+        age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+        if age < 13 or age > 130:
+            raise HTTPException(status_code=422, detail="Age must be between 13 and 130.")
     for key, value in data.items():
         setattr(current_user, key, value)
     current_user.updated_at = datetime.now(timezone.utc)
@@ -120,11 +133,18 @@ def create_body_metric(
         weight_kg=payload.weight_kg,
         body_fat_percent=payload.body_fat_percent,
     )
-    current_user.weight_kg = payload.weight_kg
-    current_user.body_fat_percent = payload.body_fat_percent
-    current_user.updated_at = datetime.now(timezone.utc)
+    # A check-in for an earlier day is history: it isn't the person's weight now.
+    has_newer = db.scalar(
+        select(BodyMetric.id)
+        .where(BodyMetric.user_id == current_user.id, BodyMetric.entry_date > entry_date)
+        .limit(1)
+    )
+    if has_newer is None:
+        current_user.weight_kg = payload.weight_kg
+        current_user.body_fat_percent = payload.body_fat_percent
+        current_user.updated_at = datetime.now(timezone.utc)
+        db.add(current_user)
     db.add(metric)
-    db.add(current_user)
     db.commit()
     db.refresh(metric)
     return BodyMetricResponse.model_validate(metric)

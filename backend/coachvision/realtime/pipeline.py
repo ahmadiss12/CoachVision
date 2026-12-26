@@ -1,12 +1,10 @@
-"""JPEG frame -> MediaPipe pose -> ExerciseDispatcher metrics (v1 WebSocket)."""
+"""On-device pose landmarks -> ExerciseDispatcher metrics (v1 WebSocket)."""
 
 from __future__ import annotations
 
-import base64
-import threading
+import re
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -21,22 +19,6 @@ from coachvision.ai.utils.geometry import LandmarkFilter
 from coachvision.ai.voice.feedback_policy import FeedbackLabel, FeedbackPolicy
 from coachvision.ai.voice.phrases import get_phrase
 from coachvision.realtime.contract import WsErrorCode
-
-# OpenCV and MediaPipe are only needed for the `frame` (JPEG upload) path, where
-# the server does its own pose detection. The mobile app runs MediaPipe on-device
-# and sends landmarks instead, so a deployment that only serves that path can
-# skip roughly 230 MB of dependencies. See requirements-serverpose.txt.
-try:
-    import cv2
-except ImportError:  # pragma: no cover - optional server-side pose extra
-    cv2 = None  # type: ignore[assignment]
-
-try:
-    import mediapipe as mp
-    from mediapipe.tasks.python import vision
-except ImportError:  # pragma: no cover
-    mp = None  # type: ignore[assignment]
-    vision = None  # type: ignore[assignment]
 
 # Normalized joint names used by the live exercise counters.
 IMPORTANT_LANDMARKS: dict[str, int] = {
@@ -56,10 +38,6 @@ IMPORTANT_LANDMARKS: dict[str, int] = {
     "right_foot_index": 32,
 }
 
-_inference_lock = threading.Lock()
-_landmarker: vision.PoseLandmarker | None = None
-_model_missing_reason: str | None = None
-
 # One Euro filter tuning for live landmark smoothing.
 #
 # The filter behaves as an EMA whose group delay is roughly
@@ -73,37 +51,11 @@ _model_missing_reason: str | None = None
 LANDMARK_FILTER_MIN_CUTOFF = 2.0
 LANDMARK_FILTER_BETA = 1.0
 
-
-def _model_path() -> Path:
-    # coachvision/realtime/pipeline.py -> coachvision/ai/pose_landmarker.task
-    return Path(__file__).resolve().parents[1] / "ai" / "pose_landmarker.task"
-
-
-def _get_landmarker() -> tuple[vision.PoseLandmarker | None, str | None]:
-    """Lazy singleton PoseLandmarker; returns (None, reason) if unavailable."""
-    global _landmarker, _model_missing_reason
-    if _model_missing_reason:
-        return None, _model_missing_reason
-    if _landmarker is not None:
-        return _landmarker, None
-    if mp is None or vision is None:
-        _model_missing_reason = "mediapipe_not_installed"
-        return None, _model_missing_reason
-    path = _model_path()
-    if not path.is_file():
-        _model_missing_reason = f"model_missing:{path}"
-        return None, _model_missing_reason
-    from mediapipe.tasks import python as mp_python
-
-    base_options = mp_python.BaseOptions(model_asset_path=str(path))
-    options = vision.PoseLandmarkerOptions(
-        base_options=base_options,
-        running_mode=vision.RunningMode.VIDEO,
-        min_pose_detection_confidence=0.5,
-        min_tracking_confidence=0.5,
-    )
-    _landmarker = vision.PoseLandmarker.create_from_options(options)
-    return _landmarker, None
+# When the camera can't see the body clearly, the counters drop the rep in
+# progress. One blurry frame should not do that, so shorter gaps are skipped and
+# the rep goes on with the next clear frame.
+MIN_CLEAR_CONFIDENCE = 0.5
+UNCLEAR_GRACE_MS = 600
 
 
 @dataclass
@@ -121,6 +73,8 @@ class LiveSessionState:
     frame_count: int = 0
     fps: float = 30.0
     last_timestamp_ms: int = 0
+    last_clear_ms: int | None = None
+    last_counter_output: tuple[int, Any, float] | None = None
     landmark_filters: dict[str, LandmarkFilter] = field(default_factory=dict)
     voice_policy: FeedbackPolicy = field(init=False)
     last_voice_feedback: str | None = None
@@ -149,6 +103,7 @@ class LiveSessionState:
         for flt in self.landmark_filters.values():
             flt.reset()
         self.frame_count = 0
+        self.last_clear_ms = None
         self.voice_policy = FeedbackPolicy(self.exercise_name, self.difficulty)
         self.last_voice_feedback = None
         self.last_voice_count = 0
@@ -179,10 +134,10 @@ def _serialize_pose_landmarks(pose_lms: Any) -> list[list[float]]:
     return [[float(lm.x), float(lm.y), float(lm.presence)] for lm in pose_lms]
 
 
-def _infer_form_name(feedback: str | None) -> str:
-    if not feedback:
+def _infer_form_name(form_warning: str | None) -> str:
+    if not form_warning:
         return "Correct"
-    lower = feedback.lower()
+    lower = form_warning.lower()
     if "shallow" in lower or "deeper" in lower or "depth" in lower:
         return "Shallow"
     if "lean" in lower or "chest" in lower:
@@ -190,10 +145,18 @@ def _infer_form_name(feedback: str | None) -> str:
     return "Adjust"
 
 
+def _can_judge_squat(form_name: str, movement_state: str) -> bool:
+    """Standing between reps is not a squat, and "go deeper" is no use on the way up."""
+    if movement_state in ("IDLE", "UP"):
+        return False
+    return not (form_name == "Shallow" and movement_state == "ASCENDING")
+
+
 def _resolve_form_metrics(
     state: LiveSessionState,
     pose_lms: Any,
     pose_confidence: float,
+    movement_state: str,
     rule_feedback: str | None,
     timing_ms: dict[str, Any],
 ) -> tuple[str, str, float | None, list[float] | None, str]:
@@ -207,6 +170,9 @@ def _resolve_form_metrics(
             prediction = state.squat_form_smoother.update(prediction, classifier.class_names)
             timing_ms["form_model"] = round(prediction.inference_ms, 2)
 
+    if prediction is not None and not _can_judge_squat(prediction.form_name, movement_state):
+        return "Correct", rule_feedback or "Keep going.", None, prediction.probabilities, "xgboost"
+
     if prediction is not None and prediction.confidence >= 0.5:
         return (
             prediction.form_name,
@@ -218,7 +184,8 @@ def _resolve_form_metrics(
 
     source = "rule_based_fallback" if exercise == "squat" else "rule_based"
     return (
-        _infer_form_name(rule_feedback),
+        # Most feedback is guidance ("Press upward"); only a correction means wrong form.
+        _infer_form_name(state.dispatcher.get_form_warning()),
         rule_feedback or "Keep going.",
         None,
         None,
@@ -255,29 +222,14 @@ def _voice_cue_for_metrics(
 
     clean_feedback = (feedback or "").strip()
     if clean_feedback and clean_feedback.lower() not in {"keep going", "keep going."}:
-        if clean_feedback != state.last_voice_feedback:
-            state.last_voice_feedback = clean_feedback
-            return {"label": f"feedback_{abs(hash(clean_feedback))}", "text": clean_feedback}
+        # A countdown ("Hold for 4 more seconds") changes on screen but is only said once.
+        cue = re.sub(r"\d+", "#", clean_feedback)
+        if cue != state.last_voice_feedback:
+            state.last_voice_feedback = cue
+            return {"label": f"feedback_{abs(hash(cue))}", "text": clean_feedback}
 
     state.last_voice_count = max(state.last_voice_count, count)
     return None
-
-
-def decode_jpeg_bgr(image_jpeg_base64: str) -> np.ndarray | None:
-    if cv2 is None:
-        return None
-    raw = base64.b64decode(image_jpeg_base64)
-    arr = np.frombuffer(raw, dtype=np.uint8)
-    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    return img
-
-
-def _resize_for_inference(frame: np.ndarray, max_width: int = 640) -> np.ndarray:
-    h, w = frame.shape[:2]
-    if w <= max_width:
-        return frame
-    scale = max_width / w
-    return cv2.resize(frame, (max_width, int(h * scale)), interpolation=cv2.INTER_AREA)
 
 
 def _normalize_timestamp(state: LiveSessionState, timestamp_ms: int | None) -> int:
@@ -325,21 +277,25 @@ def _metrics_from_pose_landmarks(
 ) -> dict[str, Any]:
     total_start = total_start or time.perf_counter()
     timing_ms = timing_ms or {}
-    _normalize_timestamp(state, timestamp_ms)
+    now_ms = _normalize_timestamp(state, timestamp_ms)
 
-    landmarks_dict = state._extract_landmarks(pose_lms)
     key_confidences = [
         pose_lms[idx].presence for idx in IMPORTANT_LANDMARKS.values() if idx < len(pose_lms)
     ]
     confidence = float(np.mean(key_confidences)) if key_confidences else 0.0
 
-    count, st, angle = state.dispatcher.update(landmarks_dict, confidence)
+    is_clear = confidence >= MIN_CLEAR_CONFIDENCE
+    if is_clear:
+        state.last_clear_ms = now_ms
+    if is_clear or state.last_clear_ms is None or now_ms - state.last_clear_ms > UNCLEAR_GRACE_MS:
+        state.last_counter_output = state.dispatcher.update(state._extract_landmarks(pose_lms), confidence)
+    count, st, angle = state.last_counter_output
     measurement = state.dispatcher.get_live_measurement(count)
     feedback = state.dispatcher.get_feedback()
     progress = state.dispatcher.get_progress()
     state_name = getattr(st, "name", None) or getattr(st, "value", str(st))
     form_name, output_feedback, form_confidence, form_probabilities, form_source = (
-        _resolve_form_metrics(state, pose_lms, confidence, feedback, timing_ms)
+        _resolve_form_metrics(state, pose_lms, confidence, state_name, feedback, timing_ms)
     )
     voice = _voice_cue_for_metrics(
         state,
@@ -377,90 +333,6 @@ def _metrics_from_pose_landmarks(
     }
 
 
-def _process_rgb_image(
-    state: LiveSessionState,
-    image_rgb: np.ndarray,
-    timestamp_ms: int | None = None,
-    timing_ms: dict[str, float] | None = None,
-    total_start: float | None = None,
-) -> dict[str, Any]:
-    total_start = total_start or time.perf_counter()
-    timing_ms = timing_ms or {}
-    landmarker, err = _get_landmarker()
-    if landmarker is None:
-        return {
-            "kind": "error",
-            "code": WsErrorCode.MODEL_MISSING,
-            "message": err or "pose_model_unavailable",
-        }
-
-    timestamp_ms = _normalize_timestamp(state, timestamp_ms)
-
-    prep_start = time.perf_counter()
-    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=image_rgb)
-    timing_ms["prep"] = round((time.perf_counter() - prep_start) * 1000, 2)
-
-    infer_start = time.perf_counter()
-    with _inference_lock:
-        detection_result = landmarker.detect_for_video(mp_image, timestamp_ms)
-    timing_ms["infer"] = round((time.perf_counter() - infer_start) * 1000, 2)
-    timing_ms["total"] = round((time.perf_counter() - total_start) * 1000, 2)
-
-    if not detection_result.pose_landmarks:
-        return {
-            "kind": "no_pose",
-            "session_id": state.session_id,
-            "timing_ms": timing_ms,
-        }
-
-    pose_lms = detection_result.pose_landmarks[0]
-    landmarks_dict = state._extract_landmarks(pose_lms)
-    confidences = [lm.presence for lm in pose_lms]
-    confidence = float(np.mean(confidences)) if confidences else 0.0
-
-    count, st, angle = state.dispatcher.update(landmarks_dict, confidence)
-    measurement = state.dispatcher.get_live_measurement(count)
-    feedback = state.dispatcher.get_feedback()
-    progress = state.dispatcher.get_progress()
-    state_name = getattr(st, "name", None) or getattr(st, "value", str(st))
-    form_name, output_feedback, form_confidence, form_probabilities, form_source = (
-        _resolve_form_metrics(state, pose_lms, confidence, feedback, timing_ms)
-    )
-    voice = _voice_cue_for_metrics(
-        state,
-        count,
-        state_name,
-        float(angle),
-        form_name,
-        output_feedback,
-    )
-
-    return {
-        "kind": "metrics",
-        "session_id": state.session_id,
-        "count": measurement["value"],
-        "raw_count": count,
-        "measurement_type": measurement["type"],
-        "measurement_label": measurement["label"],
-        "hold_duration_sec": measurement.get("holdDurationSec"),
-        "total_hold_time_sec": measurement.get("totalHoldTimeSec"),
-        "best_hold_sec": measurement.get("bestHoldSec"),
-        "completed_holds": measurement.get("completedHolds"),
-        "state": state_name,
-        "angle": float(angle),
-        "feedback": output_feedback,
-        "progress": float(progress),
-        "form_name": form_name,
-        "form_confidence": form_confidence,
-        "form_probabilities": form_probabilities,
-        "form_source": form_source,
-        "confidence": confidence,
-        "pose": _serialize_pose_landmarks(pose_lms),
-        "voice": voice,
-        "timing_ms": timing_ms,
-    }
-
-
 def process_pose_landmarks(
     state: LiveSessionState,
     pose_landmarks: Any,
@@ -488,36 +360,3 @@ def process_pose_landmarks(
         timing_ms,
         total_start,
     )
-
-
-def process_jpeg_frame(
-    state: LiveSessionState,
-    image_jpeg_base64: str,
-    timestamp_ms: int | None = None,
-) -> dict[str, Any]:
-    """
-    Run one JPEG frame. Returns a dict with either:
-      - {"kind": "metrics", ...}
-      - {"kind": "no_pose", ...}
-      - {"kind": "error", "code": str, "message": str}
-    """
-    total_start = time.perf_counter()
-    if cv2 is None:
-        return {
-            "kind": "error",
-            "code": WsErrorCode.MODEL_MISSING,
-            "message": "server_pose_extra_not_installed",
-        }
-
-    decode_start = time.perf_counter()
-    frame = decode_jpeg_bgr(image_jpeg_base64)
-    if frame is None:
-        return {"kind": "error", "code": WsErrorCode.BAD_FRAME, "message": "jpeg_decode_failed"}
-    timing_ms = {"decode": round((time.perf_counter() - decode_start) * 1000, 2)}
-
-    resize_start = time.perf_counter()
-    frame = _resize_for_inference(frame)
-    timing_ms["resize"] = round((time.perf_counter() - resize_start) * 1000, 2)
-
-    image_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-    return _process_rgb_image(state, image_rgb, timestamp_ms, timing_ms, total_start)

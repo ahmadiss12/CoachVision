@@ -10,7 +10,7 @@ from typing import Tuple, Optional, Dict, Any, List
 import time
 import numpy as np
 
-from ..utils.geometry import calculate_angle, calculate_distance
+from ..utils.geometry import calculate_angle, calculate_distance, torso_length
 from .interface import ExerciseCounter, RepCounterConfig
 from .reference_angles import (
     JUMPING_JACK_ARM_STRAIGHT_DEG,
@@ -165,14 +165,16 @@ class JumpingJackCounter(ExerciseCounter):
         return (left_angle + right_angle) / 2.0
     
     def _calculate_feet_distance(self, landmarks: Dict[str, Tuple[float, float]]) -> float:
-        """Calculate normalized distance between feet."""
+        """Calculate the distance between the feet in shoulder widths."""
         left_foot = landmarks.get('left_foot_index', landmarks['left_ankle'])
         right_foot = landmarks.get('right_foot_index', landmarks['right_ankle'])
+        shoulder_width = calculate_distance(landmarks['left_shoulder'], landmarks['right_shoulder'])
         
-        return calculate_distance(left_foot, right_foot)
+        # Turned sideways the shoulders overlap, so never go below a share of the torso.
+        return calculate_distance(left_foot, right_foot) / max(shoulder_width, 0.4 * torso_length(landmarks))
     
     def _calculate_arm_height(self, landmarks: Dict[str, Tuple[float, float]]) -> float:
-        """Calculate average arm height relative to shoulders."""
+        """Calculate average wrist height relative to the shoulders, in torso lengths."""
         left_wrist = landmarks['left_wrist']
         right_wrist = landmarks['right_wrist']
         left_shoulder = landmarks['left_shoulder']
@@ -182,8 +184,8 @@ class JumpingJackCounter(ExerciseCounter):
         wrist_y = (left_wrist[1] + right_wrist[1]) / 2
         shoulder_y = (left_shoulder[1] + right_shoulder[1]) / 2
         
-        # Return height difference (negative means arms above shoulders)
-        return shoulder_y - wrist_y
+        # Image y grows downwards, so negative means the wrists are above the shoulders
+        return (wrist_y - shoulder_y) / torso_length(landmarks)
     
     def _is_arms_open(self, arm_height: float, landmarks: Dict[str, Tuple[float, float]]) -> bool:
         """Check if arms are in open position (overhead)."""
@@ -281,7 +283,7 @@ class JumpingJackCounter(ExerciseCounter):
         self._check_coordination(arm_moving, leg_moving, time.time())
         
         # Check if arms are straight
-        if smoothed_arm < self.config.arm_extension_threshold - 20:
+        if smoothed_arm < self.config.arm_extension_threshold - 40:
             self._form_warnings.append("Keep arms straight")
         
         # Check if legs are straight

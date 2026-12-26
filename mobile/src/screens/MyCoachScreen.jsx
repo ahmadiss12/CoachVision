@@ -1,13 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card } from '@/src/components/Card';
 import { Input } from '@/src/components/Input';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
-import { acceptInvite, formatInviteCodeInput, listMyTrainers } from '@/src/services/api/trainer';
+import { confirmAction, showMessage } from '@/src/services/dialogs';
+import { listBlocks, setBlocked } from '@/src/services/api/chat';
+import { unlinkTrainer, acceptInvite, formatInviteCodeInput, listMyTrainers } from '@/src/services/api/trainer';
 import { formatDate } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
@@ -24,34 +26,67 @@ export function MyCoachScreen() {
     const [isJoining, setIsJoining] = useState(false);
     const [showJoinAnother, setShowJoinAnother] = useState(false);
 
+    const [consent, setConsent] = useState(false);
+    const [blocks, setBlocks] = useState([]);
+    const [loadError, setLoadError] = useState(false);
+
     const refresh = useCallback(async () => {
-        try {
-            setTrainers(await listMyTrainers());
-        } catch (err) {
-            if (err?.status === 401 && (await ensureFreshAccessToken())) {
-                try {
-                    setTrainers(await listMyTrainers());
-                } catch {
-                    // shown via empty state
-                }
+        setLoadError(false);
+        async function load(call, save) {
+            try {
+                save(await call());
+            } catch (err) {
+                if (err?.status !== 401 || !(await ensureFreshAccessToken())) throw err;
+                save(await call());
             }
-        } finally {
-            setIsLoaded(true);
         }
+        const results = await Promise.allSettled([load(listMyTrainers, setTrainers), load(listBlocks, setBlocks)]);
+        setLoadError(results.some((result) => result.status === 'rejected'));
+        setIsLoaded(true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    useEffect(() => {
+    useFocusEffect(useCallback(() => {
         refresh();
-    }, [refresh]);
+    }, [refresh]));
+
+    const disconnect = (trainer) => confirmAction(
+        `Disconnect from ${trainer.displayName}?`,
+        'This coach will lose access to your workouts, live metrics and chat. Your workout history stays in your account.',
+        'Disconnect',
+        async () => {
+            try {
+                await unlinkTrainer(trainer.clientId);
+                setTrainers((rows) => rows.filter((row) => row.clientId !== trainer.clientId));
+                setJoinedMessage('Coach disconnected.');
+                setConsent(false);
+            } catch (err) {
+                showMessage('Could not disconnect', err.message);
+            }
+        },
+    );
+
+    const unblock = (person) => confirmAction(
+        `Unblock ${person.partnerName}?`, 'A new invite is required to reconnect.', 'Unblock',
+        async () => {
+            try {
+                await setBlocked(person.partnerId, false);
+                setBlocks((rows) => rows.filter((row) => row.partnerId !== person.partnerId));
+            } catch (err) {
+                showMessage('Could not unblock', err.message);
+            }
+        },
+    );
 
     const changeCode = (text) => {
+        setConsent(false);
         setCode(formatInviteCodeInput(text));
         setCodeError(null);
         setJoinedMessage(null);
     };
 
     const handleJoin = async () => {
+        if (!consent || isJoining) return;
         const token = code.trim();
         if (!token) {
             setCodeError('Enter the code your coach sent you.');
@@ -60,8 +95,9 @@ export function MyCoachScreen() {
         setIsJoining(true);
         setCodeError(null);
         try {
-            const result = await acceptInvite(token);
+            const result = await acceptInvite(token, consent);
             setCode('');
+            setConsent(false);
             setShowJoinAnother(false);
             setJoinedMessage(`${result.trainerName} is now your coach.`);
             await refresh();
@@ -85,6 +121,7 @@ export function MyCoachScreen() {
         <Input
           icon="key-outline"
           label="Invite code"
+          editable={!isJoining}
           value={code}
           placeholder="e.g. K7QF-4MZ2"
           autoCapitalize="characters"
@@ -97,17 +134,29 @@ export function MyCoachScreen() {
           hint="Letters and numbers from your coach. Capitals and the dash are added for you."
           style={[styles.codeInput, { color: colors.textPrimary }]}
         />
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: consent }}
+          style={styles.disclosure}
+          disabled={isJoining}
+          onPress={() => setConsent(!consent)}
+        >
+          <Ionicons name={consent ? 'checkbox' : 'square-outline'} size={24} color={colors.brandAlt} />
+          <Text style={[styles.itemCopy, { color: colors.textPrimary }]}>
+            I agree to share my name, email, past and future workouts (including any recorded body weight), form scores and live workout metrics with the coach who issued this code. We can message each other. I can disconnect here at any time.
+          </Text>
+        </Pressable>
         <PrimaryButton
           icon="link-outline"
           title={isJoining ? 'Connecting…' : 'Connect with coach'}
           onPress={handleJoin}
-          disabled={isJoining}
+          disabled={isJoining || !consent}
         />
       </View>
     );
 
     return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <ScrollView automaticallyAdjustKeyboardInsets contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <ScreenHeader
           showBack
           icon="clipboard-outline"
@@ -122,6 +171,7 @@ export function MyCoachScreen() {
           </View>
         ) : null}
 
+        {loadError && <PrimaryButton title="Could not load all connections. Retry" variant="secondary" onPress={refresh} />}
         {!isLoaded ? null : isLinked ? (
           <>
             {trainers.map((trainer) => (
@@ -146,6 +196,7 @@ export function MyCoachScreen() {
                   accessibilityLabel={`Message ${trainer.displayName}`}
                   onPress={() => openChat(trainer)}
                 />
+                <PrimaryButton title="Disconnect coach" variant="ghost" onPress={() => disconnect(trainer)} />
               </Card>
             ))}
 
@@ -154,7 +205,7 @@ export function MyCoachScreen() {
                 accessibilityRole="button"
                 accessibilityState={{ expanded: showJoinAnother }}
                 aria-expanded={showJoinAnother}
-                onPress={() => setShowJoinAnother((open) => !open)}
+                onPress={() => { setConsent(false); setShowJoinAnother((open) => !open); }}
                 style={styles.disclosure}
               >
                 <View style={styles.itemCopy}>
@@ -173,6 +224,14 @@ export function MyCoachScreen() {
               Your coach can make one in their Invites tab and share it with you.
             </Text>
             {joinForm}
+          </Card>
+        )}
+        {blocks.length > 0 && (
+          <Card style={styles.joinCard}>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Blocked users</Text>
+            {blocks.map((person) => (
+              <PrimaryButton key={person.partnerId} title={`Unblock ${person.partnerName}`} variant="secondary" onPress={() => unblock(person)} />
+            ))}
           </Card>
         )}
       </ScrollView>

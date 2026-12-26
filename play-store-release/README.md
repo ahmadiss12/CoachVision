@@ -12,16 +12,18 @@ it worked.
 | 4 | [4-closed-testing.md](4-closed-testing.md) | 12 testers use the app for 14 days in a row | To do |
 | 5 | [5-go-live.md](5-go-live.md) | Apply for production and publish | To do |
 
-## What is already ready
+## Release references
 
 | Item | Where |
 |---|---|
 | App icon 512x512 | `store-assets/play-store-icon-512.png` |
 | Feature graphic 1024x500 | `store-assets/play-feature-graphic-1024x500.png` |
 | Name, short and full description | `store-assets/store-listing.md` |
-| Data safety answers | `store-assets/store-listing.md` |
-| Privacy policy (live) | https://web-ahmadiss12s-projects.vercel.app/privacy |
-| Account deletion page (live) | https://web-ahmadiss12s-projects.vercel.app/delete-account |
+| [Submission verification checklist](submission-checklist.md) | Complete for each release candidate |
+| Terms and community guidelines | https://web-ahmadiss12s-projects.vercel.app/terms |
+| Draft privacy labels | `store-assets/store-listing.md` |
+| Privacy policy | https://web-ahmadiss12s-projects.vercel.app/privacy |
+| Account deletion page | https://web-ahmadiss12s-projects.vercel.app/delete-account |
 | Android package name | `com.ahmadiss12.coachvision` (in `mobile/app.json`) |
 | Build profiles | `mobile/eas.json` (`preview` gives an APK, `production` gives the Play bundle) |
 | Expo account and project | owner `ahmadis1`, project id in `mobile/app.json` |

@@ -10,6 +10,7 @@ deployed today.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import dataclass, field
 
@@ -27,7 +28,7 @@ class LiveSessionInfo:
 class LiveSessionRegistry:
     def __init__(self) -> None:
         self._sessions: dict[str, LiveSessionInfo] = {}
-        self._observers: dict[str, list[WebSocket]] = {}
+        self._observers: dict[str, dict[WebSocket, str | None]] = {}
 
     # --- session lifecycle (called by the client's /ws/live handler) ---
 
@@ -48,15 +49,29 @@ class LiveSessionRegistry:
 
     # --- observers (trainer dashboard connections) ---
 
-    def add_observer(self, session_id: str, websocket: WebSocket) -> None:
-        self._observers.setdefault(session_id, []).append(websocket)
+    def add_observer(
+        self, session_id: str, websocket: WebSocket, viewer_id: str | None = None
+    ) -> None:
+        self._observers.setdefault(session_id, {})[websocket] = viewer_id
+
+    async def revoke_observers(self, viewer_id: str, client_id: str | None = None) -> None:
+        """Detach before awaiting network I/O, including any unidentified observers."""
+        sockets = []
+        for session_id, viewers in list(self._observers.items()):
+            info = self.get_session(session_id)
+            if client_id is not None and (info is None or info.user_id != client_id):
+                continue
+            for socket, viewer in list(viewers.items()):
+                if viewer in (None, viewer_id):
+                    self.remove_observer(session_id, socket)
+                    sockets.append(socket)
+        await asyncio.gather(*(s.close(code=4403) for s in sockets), return_exceptions=True)
 
     def remove_observer(self, session_id: str, websocket: WebSocket) -> None:
         connections = self._observers.get(session_id)
         if not connections:
             return
-        if websocket in connections:
-            connections.remove(websocket)
+        connections.pop(websocket, None)
         if not connections:
             self._observers.pop(session_id, None)
 
@@ -70,6 +85,8 @@ class LiveSessionRegistry:
             return
         dead: list[WebSocket] = []
         for connection in list(connections):
+            if connection not in self._observers.get(session_id, {}):
+                continue
             try:
                 await connection.send_json(payload)
             except Exception:  # noqa: BLE001 - any send failure means the socket is gone
@@ -107,12 +124,18 @@ class ChatRegistry:
     def connection_count(self, user_id: str) -> int:
         return len(self._connections.get(str(user_id), []))
 
+    async def disconnect_user(self, user_id: str) -> None:
+        sockets = self._connections.pop(user_id, [])
+        await asyncio.gather(*(s.close(code=4403) for s in sockets), return_exceptions=True)
+
     async def send_to_user(self, user_id: str, payload: dict) -> None:
         connections = self._connections.get(str(user_id))
         if not connections:
             return
         dead: list[WebSocket] = []
         for connection in list(connections):
+            if connection not in self._connections.get(str(user_id), []):
+                continue
             try:
                 await connection.send_json(payload)
             except Exception:  # noqa: BLE001

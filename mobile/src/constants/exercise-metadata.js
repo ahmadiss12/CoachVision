@@ -1,6 +1,13 @@
+// Where to put the phone. Reps are counted from joint angles, which the camera
+// can only see from the right side.
+const CAMERA_SIDE = 'Stand sideways to the phone, with your whole body in view.';
+const CAMERA_FLOOR = 'Put the phone low beside you, so it sees you from the side, head to feet.';
+const CAMERA_FACING = 'Face the phone, with your whole body in view.';
+
 export const exerciseMetadata = {
   squat: {
     label: 'Squat',
+    cameraTip: CAMERA_SIDE,
     measurementType: 'reps',
     metricLabel: 'REPS',
     targetLabel: 'Target reps',
@@ -8,6 +15,7 @@ export const exerciseMetadata = {
   },
   pushup: {
     label: 'Push-up',
+    cameraTip: CAMERA_FLOOR,
     measurementType: 'reps',
     metricLabel: 'REPS',
     targetLabel: 'Target reps',
@@ -15,6 +23,7 @@ export const exerciseMetadata = {
   },
   lunge: {
     label: 'Lunge',
+    cameraTip: CAMERA_SIDE,
     measurementType: 'reps',
     metricLabel: 'REPS',
     targetLabel: 'Target reps',
@@ -22,6 +31,7 @@ export const exerciseMetadata = {
   },
   deadlift: {
     label: 'Deadlift',
+    cameraTip: CAMERA_SIDE,
     measurementType: 'reps',
     metricLabel: 'REPS',
     targetLabel: 'Target reps',
@@ -29,6 +39,7 @@ export const exerciseMetadata = {
   },
   plank: {
     label: 'Plank',
+    cameraTip: CAMERA_FLOOR,
     measurementType: 'hold',
     metricLabel: 'SEC',
     targetLabel: 'Target seconds',
@@ -36,6 +47,7 @@ export const exerciseMetadata = {
   },
   bicep_curl: {
     label: 'Bicep Curl',
+    cameraTip: CAMERA_FACING,
     measurementType: 'reps',
     metricLabel: 'REPS',
     targetLabel: 'Target reps',
@@ -43,6 +55,7 @@ export const exerciseMetadata = {
   },
   shoulder_press: {
     label: 'Shoulder Press',
+    cameraTip: CAMERA_FACING,
     measurementType: 'reps',
     metricLabel: 'REPS',
     targetLabel: 'Target reps',
@@ -50,6 +63,7 @@ export const exerciseMetadata = {
   },
   situp: {
     label: 'Sit-Up',
+    cameraTip: CAMERA_FLOOR,
     measurementType: 'reps',
     metricLabel: 'REPS',
     targetLabel: 'Target reps',
@@ -57,6 +71,7 @@ export const exerciseMetadata = {
   },
   jumping_jack: {
     label: 'Jumping Jack',
+    cameraTip: CAMERA_FACING,
     measurementType: 'reps',
     metricLabel: 'REPS',
     targetLabel: 'Target reps',
@@ -64,6 +79,7 @@ export const exerciseMetadata = {
   },
   high_knees: {
     label: 'High Knees',
+    cameraTip: CAMERA_FACING,
     measurementType: 'reps',
     metricLabel: 'REPS',
     targetLabel: 'Target reps',
@@ -71,6 +87,7 @@ export const exerciseMetadata = {
   },
   mountain_climber: {
     label: 'Mountain Climber',
+    cameraTip: CAMERA_FLOOR,
     measurementType: 'reps',
     metricLabel: 'REPS',
     targetLabel: 'Target reps',
@@ -78,6 +95,7 @@ export const exerciseMetadata = {
   },
   wall_sit: {
     label: 'Wall Sit',
+    cameraTip: CAMERA_FLOOR,
     measurementType: 'hold',
     metricLabel: 'SEC',
     targetLabel: 'Target seconds',
@@ -96,6 +114,7 @@ export function getExerciseMetadata(exerciseId) {
   const normalized = normalizeExerciseId(exerciseId);
   return exerciseMetadata[normalized] ?? {
     label: normalized || 'Workout',
+    cameraTip: 'Stand back so your whole body is in view.',
     measurementType: 'reps',
     metricLabel: 'REPS',
     targetLabel: 'Target reps',

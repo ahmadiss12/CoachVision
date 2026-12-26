@@ -6,10 +6,11 @@ Tracks torso angle relative to ground to count repetitions.
 from enum import Enum
 from dataclasses import dataclass
 from typing import Tuple, Optional, Dict, Any, List
+import math
 import time
 import numpy as np
 
-from ..utils.geometry import calculate_angle, calculate_distance
+from ..utils.geometry import calculate_angle, joint_midpoint
 from .interface import ExerciseCounter, RepCounterConfig
 from .reference_angles import (
     SITUP_TORSO_UP_DEG,
@@ -46,7 +47,6 @@ class SitUpConfig(RepCounterConfig):
     # Form thresholds
     knee_angle_target: float = SITUP_KNEE_TARGET_DEG
     knee_angle_tolerance: float = SITUP_KNEE_TOLERANCE_DEG
-    hand_position_threshold: float = 0.1  # Hands should stay near head
     
     def __post_init__(self):
         """Validate configuration."""
@@ -73,7 +73,6 @@ class SitUpCounter(ExerciseCounter):
         # Tracking
         self._last_torso_angle = 0.0
         self._last_knee_angle = 0.0
-        self._last_hand_pos: Optional[Tuple[float, float]] = None
         
         self._min_angle_in_rep = float('inf')
         self._max_angle_in_rep = 0.0
@@ -102,8 +101,7 @@ class SitUpCounter(ExerciseCounter):
             'left_shoulder', 'right_shoulder',
             'left_hip', 'right_hip',
             'left_knee', 'right_knee',
-            'left_ankle', 'right_ankle',
-            'left_wrist', 'right_wrist'
+            'left_ankle', 'right_ankle'
         ]
     
     def _calculate_torso_angle(self, landmarks: Dict[str, Tuple[float, float]]) -> float:
@@ -111,25 +109,11 @@ class SitUpCounter(ExerciseCounter):
         Calculate torso angle relative to horizontal.
         Uses shoulder and hip positions.
         """
-        # Average shoulder and hip positions
-        shoulder = (
-            (landmarks['left_shoulder'][0] + landmarks['right_shoulder'][0]) / 2,
-            (landmarks['left_shoulder'][1] + landmarks['right_shoulder'][1]) / 2
-        )
-        hip = (
-            (landmarks['left_hip'][0] + landmarks['right_hip'][0]) / 2,
-            (landmarks['left_hip'][1] + landmarks['right_hip'][1]) / 2
-        )
+        shoulder = joint_midpoint(landmarks, 'shoulder')
+        hip = joint_midpoint(landmarks, 'hip')
         
-        # Create a horizontal reference point
-        horizontal_ref = (shoulder[0] + 1.0, shoulder[1])  # Point to the right
-        
-        # Angle between shoulder-hip line and horizontal
-        angle = calculate_angle(shoulder, hip, horizontal_ref)
-        
-        # Convert to torso angle relative to ground
-        # 0° = lying flat, 90° = sitting up
-        return 90.0 - angle
+        # 0° = lying flat, 90° = sitting up, whichever way the athlete faces
+        return math.degrees(math.atan2(hip[1] - shoulder[1], abs(shoulder[0] - hip[0])))
     
     def _calculate_knee_angle(self, landmarks: Dict[str, Tuple[float, float]]) -> float:
         """Calculate knee angle to ensure feet are anchored properly."""
@@ -157,22 +141,6 @@ class SitUpCounter(ExerciseCounter):
             return False
         return True
     
-    def _check_hand_position(self, wrist_pos: Tuple[float, float], shoulder_pos: Tuple[float, float]) -> bool:
-        """Check if hands are staying near head (not pulling neck)."""
-        if self._last_hand_pos is None:
-            self._last_hand_pos = wrist_pos
-            return True
-        
-        # Hands should stay near head/shoulders
-        distance_from_shoulder = calculate_distance(wrist_pos, shoulder_pos)
-        
-        if distance_from_shoulder > self.config.hand_position_threshold * 2:
-            self._form_warnings.append("Hands behind head - don't pull on neck")
-            return False
-        
-        self._last_hand_pos = wrist_pos
-        return True
-    
     def update(self, landmarks: Dict[str, Tuple[float, float]], confidence: float) -> Tuple[int, Enum, float]:
         self._total_frames += 1
         self._form_warnings = []
@@ -185,16 +153,6 @@ class SitUpCounter(ExerciseCounter):
         try:
             torso_angle = self._calculate_torso_angle(landmarks)
             knee_angle = self._calculate_knee_angle(landmarks)
-            
-            # Average wrist position for hand check
-            wrist_pos = (
-                (landmarks['left_wrist'][0] + landmarks['right_wrist'][0]) / 2,
-                (landmarks['left_wrist'][1] + landmarks['right_wrist'][1]) / 2
-            )
-            shoulder_pos = (
-                (landmarks['left_shoulder'][0] + landmarks['right_shoulder'][0]) / 2,
-                (landmarks['left_shoulder'][1] + landmarks['right_shoulder'][1]) / 2
-            )
             
         except KeyError as e:
             raise ValueError(f"Missing required landmark: {e}")
@@ -215,7 +173,6 @@ class SitUpCounter(ExerciseCounter):
         
         # Check form
         self._check_knee_position(smoothed_knee)
-        self._check_hand_position(wrist_pos, shoulder_pos)
         
         # Update FSM
         self._update_state(smoothed_torso)
@@ -285,7 +242,6 @@ class SitUpCounter(ExerciseCounter):
         self._max_angle_in_rep = 0.0
         self._rep_start_time = None
         self._rep_end_time = None
-        self._last_hand_pos = None
     
     def reset(self) -> None:
         self.state = SitUpState.IDLE

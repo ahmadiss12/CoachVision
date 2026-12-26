@@ -2,7 +2,7 @@ import Link from 'next/link';
 
 // Published publicly in the Play Store listing; data requests arrive here.
 const CONTACT_EMAIL = 'ahmaisma555@gmail.com';
-const LAST_UPDATED = '28 July 2026';
+const LAST_UPDATED = '23 December 2026';
 
 const DESCRIPTION =
   'How CoachVision collects, uses, stores, and deletes your personal and fitness data.';
@@ -37,16 +37,18 @@ export default function PrivacyPolicyPage() {
       </p>
 
       <div className="callout">
-        <strong>The camera feed is not uploaded.</strong> Pose detection runs entirely
-        on your device. The app sends only numeric body-joint coordinates (for example,
-        the angle of your knee) to our server so it can count repetitions and assess
-        form. Video and images from your workout camera are never transmitted to us
-        and are never stored.
+        <strong>Live tracking is your choice.</strong> Before your first live workout we ask
+        for consent to process movement data and request camera access. We remember
+        consent for your account on this device until you withdraw it or the scope changes. Your phone
+        turns workout images into numeric body landmarks. The app sends those points,
+        timestamps, processing times and session details to our server for rep counting
+        and form feedback. Workout images and video stay on your device. We save
+        results such as rep counts and joint angles in your workout history.
       </div>
 
-      <h2>1. Who we are</h2>
+      <h2>1. Privacy contact</h2>
       <p>
-        CoachVision is operated by an independent developer. For any privacy question
+        For any CoachVision privacy question
         or request, contact <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
       </p>
 
@@ -62,14 +64,14 @@ export default function PrivacyPolicyPage() {
         <tbody>
           <tr>
             <td>Account</td>
-            <td>Email address, password, display name, account type</td>
-            <td>To create and secure your account</td>
+            <td>Email, password, display name, user ID, role, age and agreement to the terms and privacy policy at registration</td>
+            <td>To check the 13+ age requirement and secure your account</td>
           </tr>
           <tr>
             <td>Profile</td>
             <td>
-              Date of birth, height, weight, body-fat percentage, time zone, language,
-              and a profile photo if you choose to upload one
+              Time zone and language. Optional details include date of birth, height,
+              body weight, body-fat percentage, goals and an uploaded profile photo
             </td>
             <td>To personalise targets and calculate BMI</td>
           </tr>
@@ -85,46 +87,49 @@ export default function PrivacyPolicyPage() {
           <tr>
             <td>Wellbeing inputs</td>
             <td>
-              Sleep hours, soreness, and stress ratings that you enter yourself
+              Optional sleep hours, soreness and stress ratings
             </td>
             <td>To estimate readiness and recommend your next session</td>
           </tr>
           <tr>
             <td>Camera-derived data</td>
             <td>
-              Numeric body-joint coordinates computed on your device during a workout
+              Joint coordinates, visibility estimates and timing data
             </td>
             <td>To count repetitions and detect form errors</td>
           </tr>
           <tr>
-            <td>Messages</td>
+            <td>Coaching and safety</td>
             <td>
-              Messages exchanged between you and your trainer, if you use the coaching
-              feature
+              Coach invitations, training programs, chat messages, block records and
+              reports including the message and reason you submit
             </td>
-            <td>To deliver coaching conversations</td>
+            <td>To connect coaches and athletes, deliver training plans and messages, and investigate abuse</td>
           </tr>
         </tbody>
       </table>
 
       <p>
-        We do not collect your contacts, precise location, advertising identifiers, or
-        browsing activity. CoachVision contains no advertising and no third-party
-        analytics or tracking SDKs.
+        Our hosting and delivery providers receive connection details such as IP
+        addresses when you sign in, download model files or use the service.
       </p>
 
       <h2>3. Device permissions</h2>
       <ul>
         <li>
           <strong>Camera</strong> — required for live workout tracking. Used only while
-          a workout screen is open, and processed on your device as described above.
+          a workout screen is open, with on-device pose detection and server analysis as described above.
         </li>
         <li>
           <strong>Photo library</strong> — requested only if you choose to set a profile
           picture. We access the single image you select, nothing else.
         </li>
       </ul>
-      <p>You can refuse or revoke either permission in your device settings.</p>
+      <p>
+        You can decline tracking, select Withdraw live analysis consent in Settings, tap Stop camera during a
+        workout or turn off camera access in device
+        settings. Live tracking needs the camera. You can still review your history.
+      </p>
 
       <h2>4. How your data is used</h2>
       <ul>
@@ -144,8 +149,10 @@ export default function PrivacyPolicyPage() {
 
       <h2>5. Who your data is shared with</h2>
       <p>
-        We do not sell personal data. It is shared only with the service providers
-        needed to run the app, and with your trainer if you choose to have one.
+        Accept a coaching invitation only if you want to share the information below.
+        Athletes can unlink a coach in My coach. This ends linked access but cannot
+        recall information already seen or copied. Blocking also ends coaching and stops
+        messages and new links. Unblocking requires a new invitation to reconnect.
       </p>
       <table>
         <thead>
@@ -158,10 +165,27 @@ export default function PrivacyPolicyPage() {
           <tr>
             <td>Your trainer</td>
             <td>
-              If you accept a trainer&apos;s invitation, they can see your workout
-              sessions, results, and messages you send them. Ending the coaching link
-              stops this access.
+              A linked coach can see your display name, email, activity, assigned
+              programs, messages and workout history, including body weight and
+              weight lifted when recorded. They can observe live metrics such as
+              reps, hold times, joint angles, form cues and session summaries.
             </td>
+          </tr>
+          <tr>
+            <td>CoachVision administrators</td>
+            <td>
+              Administrators can manage accounts and observe live metrics and
+              summaries without a coaching link. Observation can include numeric
+              pose data when available. Observers do not receive camera video.
+              We automatically check messages before delivery for prohibited content.
+              Administrators may review reported messages and report details to
+              investigate abuse and take action under our{' '}
+              <Link href="/terms#community-guidelines">community guidelines</Link>.
+            </td>
+          </tr>
+          <tr>
+            <td>Email delivery provider</td>
+            <td>Receives your email address and reset code to deliver password resets</td>
           </tr>
           <tr>
             <td>Render</td>
@@ -198,9 +222,10 @@ export default function PrivacyPolicyPage() {
 
       <h2>7. How long we keep data</h2>
       <p>
-        Account, profile, and workout data is kept for as long as your account exists.
-        When you delete your account, it is removed immediately and permanently — see
-        the next section.
+        We keep account details, optional profile entries, workouts, readiness
+        history, coaching records and messages until account deletion.
+        Unlinking alone does not erase your history. We use reports and block
+        records to investigate misconduct and enforce communication restrictions.
       </p>
 
       <h2>8. Deleting your account and data</h2>
@@ -216,12 +241,15 @@ export default function PrivacyPolicyPage() {
         </p>
       </div>
       <p>
-        Deletion permanently removes your account record, profile, body measurements,
+        In-app deletion permanently removes your account record, profile, body measurements,
         workout and repetition history, session feedback, readiness predictions, and
-        coaching links. It is immediate and cannot be undone. Messages you sent to a
-        trainer are removed together with your account.
+        coaching links. It cannot be undone. Messages you sent to a
+        trainer are removed together with your account. Deletion also removes
+        chat blocks involving your account and reports tied to deleted messages.
       </p>
       <p>
+        A coach’s invitation may still contain your email. Contact us about
+        invitations or other records held separately from your account.
         Backups taken before deletion may persist for a short period in our hosting
         provider&apos;s routine backup rotation before being overwritten.
       </p>
@@ -230,7 +258,7 @@ export default function PrivacyPolicyPage() {
       <p>
         Depending on where you live, you may have the right to access, correct, export,
         or delete your personal data, and to object to or restrict its processing. You
-        can view and edit most of your data directly in the app, and delete all of it
+        can view and edit most of your data directly in the app, and request deletion
         using the steps above. For any other request, contact{' '}
         <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
       </p>
@@ -246,8 +274,9 @@ export default function PrivacyPolicyPage() {
 
       <h2>11. Children</h2>
       <p>
-        CoachVision is not directed at children under 13, and we do not knowingly
-        collect data from them. If you believe a child has provided us with personal
+        Enter your age at signup to confirm you are at least 13. We check it
+        without saving it to your profile. Date of birth is optional. We do not knowingly
+        collect data from children under 13. If you believe a child has provided us with personal
         data, contact us and we will delete it.
       </p>
 
@@ -265,6 +294,7 @@ export default function PrivacyPolicyPage() {
       </p>
 
       <div className="foot">
+        <Link href="/terms">Terms of service</Link> ·{' '}
         <Link href="/delete-account">Account deletion</Link>
       </div>
     </main>

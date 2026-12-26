@@ -232,15 +232,10 @@ class PushUpCounter(ExerciseCounter):
             else:
                 self._form_warnings.append("Straighten your back")
         
-        # Check depth during descent/bottom
-        if self.state in [PushUpState.DESCENDING, PushUpState.DOWN]:
-            if elbow_angle > cfg.too_shallow_angle:
+        # Too shallow only once the arms straighten again before the bottom was reached
+        if self.state == PushUpState.DESCENDING:
+            if elbow_angle > max(cfg.too_shallow_angle, self._min_angle_in_rep + cfg.buffer):
                 self._form_warnings.append("Go deeper - chest to ground")
-        
-        # Check for locking out elbows at top
-        if self.state == PushUpState.UP:
-            if elbow_angle < cfg.extension_threshold - 10:
-                self._form_warnings.append("Fully extend your arms at the top")
     
     def _update_state(self, angle: float) -> None:
         """
@@ -416,8 +411,6 @@ class PushUpCounter(ExerciseCounter):
         
         # Feedback for UP state
         if self.state == PushUpState.UP:
-            if angle < cfg.extension_threshold - 10:
-                return "Lock your arms at the top"
             return "Ready - lower yourself down"
         
         # Feedback for DESCENDING

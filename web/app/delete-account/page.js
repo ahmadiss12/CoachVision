@@ -2,12 +2,12 @@ import Link from 'next/link';
 
 // Published publicly in the Play Store listing; deletion requests arrive here.
 const CONTACT_EMAIL = 'ahmaisma555@gmail.com';
-const LAST_UPDATED = '28 July 2026';
+const LAST_UPDATED = '23 December 2026';
 const APP_NAME = 'CoachVision';
 const PACKAGE_NAME = 'com.ahmadiss12.coachvision';
 
 const DESCRIPTION =
-  'How to permanently delete your CoachVision account and all associated data.';
+  'How to permanently delete your CoachVision account and what happens to your data.';
 
 export const metadata = {
   title: 'Delete your account | CoachVision',
@@ -33,11 +33,11 @@ export default function DeleteAccountPage() {
 
       <p>
         This page explains how to permanently delete your {APP_NAME} account
-        (<code>{PACKAGE_NAME}</code>) and everything associated with it.
+        (<code>{PACKAGE_NAME}</code>) and the records listed below.
       </p>
 
       <div className="callout warn">
-        <strong>Deletion is immediate and permanent.</strong> Your workout history
+        <strong>In-app deletion is permanent.</strong> Your workout history
         cannot be recovered afterwards, and support cannot restore it. If you only want
         to stop using the app for a while, sign out instead.
       </div>
@@ -71,7 +71,7 @@ export default function DeleteAccountPage() {
       <p>
         We will verify that the request comes from the registered email address and
         complete the deletion within 30 days. We may contact you to confirm ownership
-        before deleting anything.
+        before deleting anything. Never send your password or reset code.
       </p>
 
       <h2>What gets deleted</h2>
@@ -79,7 +79,7 @@ export default function DeleteAccountPage() {
       <ul>
         <li>Your account and login credentials</li>
         <li>
-          Profile details — display name, date of birth, height, weight, body-fat
+          Profile details — display name and any date of birth, height, weight, body-fat
           percentage, and profile photo
         </li>
         <li>Body measurement history</li>
@@ -88,9 +88,10 @@ export default function DeleteAccountPage() {
           per-repetition joint angles
         </li>
         <li>Post-workout feedback and coaching recommendations</li>
-        <li>Readiness and fatigue predictions</li>
+        <li>Optional readiness inputs and fatigue predictions</li>
         <li>Goals and training preferences</li>
         <li>Coaching links with any trainer, and messages you exchanged with them</li>
+        <li>Chat blocks involving your account and reports linked to deleted messages</li>
         <li>Programs you created, if you are a trainer</li>
       </ul>
       <p>
@@ -113,8 +114,11 @@ export default function DeleteAccountPage() {
         </li>
       </ul>
       <p>
-        Video from your camera is never uploaded or stored at any point, so there is
-        nothing of that kind to delete. See the{' '}
+        Unlinking a coach ends access through that link. Blocking also ends coaching and prevents new messages.
+        Neither action deletes your account or recalls copies others have made.
+        A coach’s invitation may still include your email. For help with an invitation
+        or other separate record, email us using the address below.
+        See the{' '}
         <Link href="/privacy">privacy policy</Link> for details.
       </p>
 
@@ -131,7 +135,8 @@ export default function DeleteAccountPage() {
       </p>
 
       <div className="foot">
-        <Link href="/privacy">Privacy policy</Link>
+        <Link href="/privacy">Privacy policy</Link> ·{' '}
+        <Link href="/terms">Terms of service</Link>
       </div>
     </main>
   );

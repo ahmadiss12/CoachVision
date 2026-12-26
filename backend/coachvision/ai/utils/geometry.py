@@ -5,7 +5,7 @@ Includes angle calculations, landmark filtering, and coordinate transformations.
 
 import math
 import numpy as np
-from typing import Tuple, List, Optional, Union
+from typing import Dict, Tuple, List, Optional, Union
 from dataclasses import dataclass
 
 # Re-export OneEuroFilter for convenience
@@ -102,6 +102,30 @@ def calculate_midpoint(
         Midpoint coordinates (x, y)
     """
     return ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2)
+
+
+def joint_midpoint(landmarks: Dict[str, Tuple[float, float]], joint: str) -> Tuple[float, float]:
+    """Midpoint between the left and right landmark of a joint, e.g. "hip"."""
+    return calculate_midpoint(landmarks[f"left_{joint}"], landmarks[f"right_{joint}"])
+
+
+def torso_length(landmarks: Dict[str, Tuple[float, float]]) -> float:
+    """Shoulder-to-hip distance: a ruler that works at any distance from the camera."""
+    return max(1e-6, calculate_distance(joint_midpoint(landmarks, "shoulder"), joint_midpoint(landmarks, "hip")))
+
+
+def is_standing_upright(landmarks: Dict[str, Tuple[float, float]]) -> bool:
+    """
+    Tell a standing body from one stretched out near the floor.
+
+    Seen from the head end a plank also looks vertical, but then it is
+    foreshortened to about the width of its own shoulders.
+    """
+    shoulder = joint_midpoint(landmarks, "shoulder")
+    ankle = joint_midpoint(landmarks, "ankle")
+    steep = abs(ankle[1] - shoulder[1]) > abs(ankle[0] - shoulder[0])
+    width = calculate_distance(landmarks["left_shoulder"], landmarks["right_shoulder"])
+    return steep and calculate_distance(shoulder, ankle) > 2 * width
 
 
 def calculate_angle_difference(angle1: float, angle2: float) -> float:

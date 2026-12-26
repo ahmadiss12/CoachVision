@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
+from .chat import blocked_partners
 from .deps import get_current_user, require_role
 from .reports import build_session_breakdown
 from .schemas import (
@@ -76,13 +77,13 @@ def _new_unique_code(db: DbSession) -> str:
 def _find_invite(db: DbSession, typed: str) -> ClientInvite | None:
     # Older long tokens are matched exactly as typed; new codes loosely.
     exact = (typed or "").strip()
-    invite = db.scalar(select(ClientInvite).where(ClientInvite.token == exact)) if exact else None
+    invite = db.scalar(select(ClientInvite).where(ClientInvite.token == exact).with_for_update()) if exact else None
     if invite is not None:
         return invite
     code = normalize_invite_code(typed)
     if code is None:
         return None
-    return db.scalar(select(ClientInvite).where(ClientInvite.token == code))
+    return db.scalar(select(ClientInvite).where(ClientInvite.token == code).with_for_update())
 
 
 def _round_half_up(value: float) -> int:
@@ -198,6 +199,8 @@ def accept_invite(
     db: DbSession = Depends(get_db),
     client: User = Depends(require_role("client")),
 ) -> InviteAcceptResponse:
+    if not payload.sharing_accepted:
+        raise HTTPException(status_code=422, detail="Confirm what your coach can see before connecting.")
     invite = _find_invite(db, payload.token)
     if invite is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND)
@@ -223,11 +226,17 @@ def accept_invite(
         )
 
     link = db.scalar(
-        select(TrainerClient).where(
+        select(TrainerClient).with_for_update().where(
             TrainerClient.trainer_id == invite.trainer_id,
             TrainerClient.client_id == client.id,
         )
     )
+    if db.scalar(select(User.id).where(
+        User.id == invite.trainer_id,
+        User.role == "trainer",
+        User.id.not_in(blocked_partners(client.id)),
+    )) is None:
+        raise HTTPException(status_code=404, detail=INVITE_NOT_FOUND)
     if link is None:
         link = TrainerClient(trainer_id=invite.trainer_id, client_id=client.id, status="active")
         db.add(link)
@@ -350,7 +359,7 @@ def client_session_detail(
 
 
 @router.delete("/trainer/clients/{client_id}", status_code=status.HTTP_204_NO_CONTENT)
-def end_client_link(
+async def end_client_link(
     client_id: UUID,
     db: DbSession = Depends(get_db),
     trainer: User = Depends(require_role("trainer")),
@@ -360,7 +369,25 @@ def end_client_link(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Client not found")
     link.status = "ended"
     link.ended_at = _now()
+    viewer = str(trainer.id)
     db.commit()
+    await live_registry.revoke_observers(viewer, str(client_id))
+
+
+@router.delete("/me/trainers/{trainer_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def unlink_trainer(
+    trainer_id: UUID,
+    db: DbSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> None:
+    client_id = current_user.id
+    link = _get_active_link(db, trainer_id, client_id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="Trainer not found")
+    link.status = "ended"
+    link.ended_at = _now()
+    db.commit()
+    await live_registry.revoke_observers(str(trainer_id), str(client_id))
 
 
 @router.get("/me/trainers", response_model=list[TrainerClientResponse])

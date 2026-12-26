@@ -76,6 +76,9 @@ def main() -> int:
             "email": args.email,
             "password": args.password,
             "display_name": args.display_name,
+            "age": 18,
+            "privacy_accepted": True,
+            "terms_accepted": True,
         },
     )
     if status == 200:

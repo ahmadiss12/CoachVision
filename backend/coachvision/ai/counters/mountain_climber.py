@@ -10,8 +10,9 @@ from typing import Tuple, Optional, Dict, Any, List
 import time
 import numpy as np
 
-from ..utils.geometry import calculate_angle, calculate_distance
+from ..utils.geometry import calculate_angle, calculate_distance, is_standing_upright
 from .interface import ExerciseCounter, RepCounterConfig
+from .leg_pairs import LegPairTracker
 from .reference_angles import (
     MOUNTAIN_CLIMBER_PLANK_MIN_DEG,
     MOUNTAIN_CLIMBER_KNEE_DRIVE_DEG,
@@ -52,6 +53,9 @@ class MountainClimberConfig(RepCounterConfig):
     # Cadence expectations
     expected_cadence: float = 120.0        # Steps per minute (ideal)
     
+    # How long the body line may bend while the legs switch (seconds)
+    plank_grace_time: float = 0.5
+
     def __post_init__(self):
         """Validate configuration."""
         if hasattr(super(), '__post_init__'):
@@ -84,8 +88,9 @@ class MountainClimberCounter(ExerciseCounter):
         self._last_hip_pos: Optional[Tuple[float, float]] = None
         self._last_shoulder_pos: Optional[Tuple[float, float]] = None
         
-        self._current_leg = None
+        self._legs = LegPairTracker()
         self._step_times: List[float] = []
+        self._line_lost_at: Optional[float] = None
         
         self._rep_start_time: Optional[float] = None
         self._rep_end_time: Optional[float] = None
@@ -103,9 +108,8 @@ class MountainClimberCounter(ExerciseCounter):
         # Form warnings
         self._form_warnings: List[str] = []
         
-        # Max drive tracking
-        self._max_left_drive = 0.0
-        self._max_right_drive = 0.0
+        # Deepest point of the latest drive of each knee (smaller angle = closer to the chest)
+        self._drive_angle: Dict[str, float] = {'left': 0.0, 'right': 0.0}
         self._max_hip_movement = 0.0
         self._max_arm_movement = 0.0
     
@@ -130,22 +134,14 @@ class MountainClimberCounter(ExerciseCounter):
         ]
     
     def _calculate_plank_angle(self, landmarks: Dict[str, Tuple[float, float]]) -> float:
-        """Calculate shoulder-hip-ankle angle for plank position."""
-        # Average positions
-        shoulder = (
-            (landmarks['left_shoulder'][0] + landmarks['right_shoulder'][0]) / 2,
-            (landmarks['left_shoulder'][1] + landmarks['right_shoulder'][1]) / 2
+        """
+        Calculate shoulder-hip-ankle angle for plank position.
+        Uses the straighter side: the other leg is on its way to the chest.
+        """
+        return max(
+            calculate_angle(landmarks[f'{side}_shoulder'], landmarks[f'{side}_hip'], landmarks[f'{side}_ankle'])
+            for side in ('left', 'right')
         )
-        hip = (
-            (landmarks['left_hip'][0] + landmarks['right_hip'][0]) / 2,
-            (landmarks['left_hip'][1] + landmarks['right_hip'][1]) / 2
-        )
-        ankle = (
-            (landmarks['left_ankle'][0] + landmarks['right_ankle'][0]) / 2,
-            (landmarks['left_ankle'][1] + landmarks['right_ankle'][1]) / 2
-        )
-        
-        return calculate_angle(shoulder, hip, ankle)
     
     def _calculate_hip_flexion(self, landmarks: Dict[str, Tuple[float, float]], leg: str) -> float:
         """
@@ -165,9 +161,16 @@ class MountainClimberCounter(ExerciseCounter):
                 landmarks['right_knee']
             )
     
-    def _check_plank_position(self, plank_angle: float) -> bool:
+    def _check_plank_position(self, plank_angle: float, timestamp: float) -> bool:
         """Check if plank position is maintained."""
-        if plank_angle < self.config.plank_angle_threshold:
+        if plank_angle >= self.config.plank_angle_threshold:
+            self._line_lost_at = None
+            return True
+        if self._line_lost_at is None:
+            self._line_lost_at = timestamp
+
+        # Both legs are bent for a moment on every switch: only correct a lasting position
+        if timestamp - self._line_lost_at > self.config.plank_grace_time:
             if plank_angle < self.config.plank_angle_threshold - 20:
                 self._form_warnings.append("Hips too high/low - maintain straight line")
             else:
@@ -229,6 +232,13 @@ class MountainClimberCounter(ExerciseCounter):
         except KeyError as e:
             raise ValueError(f"Missing required landmark: {e}")
         
+        # Standing up (before, between or after sets) is not a mountain climber
+        if is_standing_upright(landmarks):
+            self.state = MountainClimberState.IDLE
+            self._legs.reset()
+            self._line_lost_at = None
+            return self.count, self.state, self._last_hip_angle
+
         # Smooth angles
         for buffer, value in [
             (self._left_hip_buffer, left_flexion),
@@ -248,119 +258,56 @@ class MountainClimberCounter(ExerciseCounter):
         self._last_hip_angle = smoothed_plank
         
         # Check form
-        self._check_plank_position(smoothed_plank)
+        timestamp = time.time()
+        self._check_plank_position(smoothed_plank, timestamp)
         self._check_stability(hip_pos, shoulder_pos)
         
-        # Determine knee drive status
-        left_driven = smoothed_left < self.config.knee_drive_threshold
-        right_driven = smoothed_right < self.config.knee_drive_threshold
-        
-        # Track max drive
-        if left_driven:
-            self._max_left_drive = max(self._max_left_drive, smoothed_left)
-        if right_driven:
-            self._max_right_drive = max(self._max_right_drive, smoothed_right)
-        
         # Update FSM
-        self._update_state(
-            left_driven=left_driven,
-            right_driven=right_driven,
-            left_angle=smoothed_left,
-            right_angle=smoothed_right,
-            timestamp=time.time()
-        )
+        self._update_state(smoothed_left, smoothed_right, timestamp)
         
         return self.count, self.state, smoothed_plank
     
-    def _update_state(self, left_driven: bool, right_driven: bool,
-                     left_angle: float, right_angle: float, timestamp: float) -> None:
+    def _update_state(self, left_angle: float, right_angle: float, timestamp: float) -> None:
         """
-        Update FSM based on knee drive status.
+        Update FSM based on how far each knee is driven toward the chest.
         """
         cfg = self.config
+        angles = {'left': left_angle, 'right': right_angle}
         
         if self.state == MountainClimberState.IDLE:
-            # IDLE -> PLANK: Person in good plank position
-            if not left_driven and not right_driven:
+            # IDLE -> PLANK: Person in plank position with both legs back
+            if min(left_angle, right_angle) > cfg.knee_drive_threshold:
                 self.state = MountainClimberState.PLANK
-                self._total_valid_frames += 1
-        
-        elif self.state == MountainClimberState.PLANK:
-            # PLANK -> LEFT_UP: Left knee drives forward
-            if left_driven and not right_driven:
-                self.state = MountainClimberState.LEFT_UP
-                self._rep_start_time = timestamp
-                self._current_leg = 'left'
-                self._step_times.append(timestamp)
-                self._max_left_drive = left_angle
-            
-            # PLANK -> RIGHT_UP: Right knee drives forward
-            elif right_driven and not left_driven:
-                self.state = MountainClimberState.RIGHT_UP
-                self._rep_start_time = timestamp
-                self._current_leg = 'right'
-                self._step_times.append(timestamp)
-                self._max_right_drive = right_angle
-        
-        elif self.state == MountainClimberState.LEFT_UP:
-            # LEFT_UP -> LEFT_DOWN: Left knee returning
-            if not left_driven and self._current_leg == 'left':
-                self.state = MountainClimberState.LEFT_DOWN
-            
-            # LEFT_UP -> PLANK: Aborted (both legs back)
-            elif not left_driven and not right_driven:
-                self.state = MountainClimberState.PLANK
-                self._reset_rep_tracking()
-        
-        elif self.state == MountainClimberState.LEFT_DOWN:
-            # LEFT_DOWN -> RIGHT_UP: Right knee drives (alternation)
-            if right_driven and not left_driven:
-                self.state = MountainClimberState.RIGHT_UP
-                self._current_leg = 'right'
-                self._step_times.append(timestamp)
-                self._max_right_drive = right_angle
-            
-            # LEFT_DOWN -> PLANK: Both legs back
-            elif not left_driven and not right_driven:
-                self.state = MountainClimberState.PLANK
-                self._reset_rep_tracking()
-        
-        elif self.state == MountainClimberState.RIGHT_UP:
-            # RIGHT_UP -> RIGHT_DOWN: Right knee returning
-            if not right_driven and self._current_leg == 'right':
-                self.state = MountainClimberState.RIGHT_DOWN
-            
-            # RIGHT_UP -> PLANK: Aborted
-            elif not left_driven and not right_driven:
-                self.state = MountainClimberState.PLANK
-                self._reset_rep_tracking()
-        
-        elif self.state == MountainClimberState.RIGHT_DOWN:
-            # RIGHT_DOWN -> LEFT_UP: Left knee drives (alternation)
-            if left_driven and not right_driven:
-                self.state = MountainClimberState.LEFT_UP
-                self._current_leg = 'left'
-                self._step_times.append(timestamp)
-                self._max_left_drive = left_angle
-                
-                # Each complete left+right cycle counts as 1 rep
-                if len(self._step_times) >= 2:
-                    self.count += 1
-                    self._rep_end_time = timestamp
-                    self._store_rep_metrics()
-                    self._reset_rep_tracking()
-                    self._step_times = [timestamp]  # Keep current step for next cycle
-            
-            # RIGHT_DOWN -> PLANK: Both legs back
-            elif not left_driven and not right_driven:
-                self.state = MountainClimberState.PLANK
-                self._reset_rep_tracking()
+        else:
+            for leg, angle in angles.items():
+                event = self._legs.update(
+                    leg,
+                    is_up=angle < cfg.knee_drive_threshold,
+                    is_down=angle > cfg.knee_drive_threshold + cfg.buffer,
+                    timestamp=timestamp,
+                )
+                if event == 'up':
+                    self.state = MountainClimberState.LEFT_UP if leg == 'left' else MountainClimberState.RIGHT_UP
+                    self._step_times = (self._step_times + [timestamp])[-20:]
+                    self._drive_angle[leg] = angle
+                elif event is not None:
+                    if not any(self._legs.raised.values()):
+                        self.state = MountainClimberState.LEFT_DOWN if leg == 'left' else MountainClimberState.RIGHT_DOWN
+                    # Each complete left+right pair counts as 1 rep
+                    if event == 'pair':
+                        self.count += 1
+                        self._rep_start_time = self._legs.pair_started_at
+                        self._rep_end_time = timestamp
+                        self._store_rep_metrics()
+                        self._reset_rep_tracking()
+                elif self._legs.raised[leg]:
+                    self._drive_angle[leg] = min(self._drive_angle[leg], angle)
         
         self._total_valid_frames += 1
     
     def _store_rep_metrics(self) -> None:
         """Store metrics for the completed repetition (one left+right cycle)."""
-        if self._rep_start_time and self._rep_end_time and len(self._step_times) >= 2:
+        if self._rep_start_time is not None and self._rep_end_time is not None:
             duration = self._rep_end_time - self._rep_start_time
             cadence = 60.0 / (duration / 2) if duration > 0 else 0  # Steps per minute
             
@@ -368,8 +315,8 @@ class MountainClimberCounter(ExerciseCounter):
                 'rep_number': len(self._rep_metrics) + 1,
                 'duration': duration,
                 'cadence': cadence,
-                'max_left_drive_angle': self._max_left_drive,
-                'max_right_drive_angle': self._max_right_drive,
+                'max_left_drive_angle': self._drive_angle['left'],
+                'max_right_drive_angle': self._drive_angle['right'],
                 'avg_plank_angle': self._last_hip_angle,
                 'max_hip_movement': self._max_hip_movement,
                 'max_arm_movement': self._max_arm_movement,
@@ -380,9 +327,6 @@ class MountainClimberCounter(ExerciseCounter):
         """Reset tracking variables for a new rep."""
         self._rep_start_time = None
         self._rep_end_time = None
-        self._current_leg = None
-        self._max_left_drive = 0.0
-        self._max_right_drive = 0.0
         self._max_hip_movement = 0.0
         self._max_arm_movement = 0.0
         self._last_hip_pos = None
@@ -399,6 +343,9 @@ class MountainClimberCounter(ExerciseCounter):
         self._right_hip_buffer.clear()
         self._plank_angle_buffer.clear()
         self._step_times.clear()
+        self._legs.reset()
+        self._line_lost_at = None
+        self._drive_angle = {'left': 0.0, 'right': 0.0}
         self._reset_rep_tracking()
         self._rep_metrics = []
         self._form_warnings = []

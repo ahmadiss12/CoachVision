@@ -10,7 +10,7 @@ from typing import Tuple, Optional, Dict, Any, List
 import time
 import numpy as np
 
-from ..utils.geometry import calculate_angle, calculate_distance
+from ..utils.geometry import calculate_angle, calculate_distance, joint_midpoint
 from .interface import ExerciseCounter, RepCounterConfig
 from .reference_angles import (
     BICEP_ELBOW_EXTENDED_DEG,
@@ -49,7 +49,6 @@ class BicepCurlConfig(RepCounterConfig):
     
     # Which arm to track (left, right, or average)
     track_both_arms: bool = True
-    require_alternating: bool = False  # Whether to alternate arms
     
     def __post_init__(self):
         """Validate configuration after initialization."""
@@ -61,13 +60,25 @@ class BicepCurlConfig(RepCounterConfig):
         if self.buffer < 0:
             raise ValueError("buffer must be non-negative")
 
+
+@dataclass
+class _Arm:
+    """How far one arm is in its curl."""
+    state: BicepCurlState = BicepCurlState.IDLE
+    started_at: float = 0.0
+    min_angle: float = float('inf')
+    max_angle: float = 0.0
+
+
 class BicepCurlCounter(ExerciseCounter):
     """
     Bicep curl counter using finite state machine with dual thresholds.
     
-    Tracks elbow angle through a complete curl cycle:
+    Tracks the elbow angle of each arm through a complete curl cycle:
     DOWN -> ASCENDING -> UP -> DESCENDING -> DOWN (count increments)
     
+    Both arms together count as one rep; one-arm and alternating curls count per arm.
+
     Checks for proper form:
     - Elbows pinned to sides
     - No shoulder swinging
@@ -88,9 +99,8 @@ class BicepCurlCounter(ExerciseCounter):
         self.count = 0
         
         # Arm tracking
-        self.active_arm = "right"  # Default, will detect based on movement
-        self.last_arm = "right"
-        self.last_arm_time = 0.0
+        self._arms = {'left': _Arm(), 'right': _Arm()}
+        self._last_curl_times = (0.0, 0.0)  # Start and end of the last counted curl
         
         # Internal tracking
         self._last_elbow_angle = 0.0
@@ -98,10 +108,6 @@ class BicepCurlCounter(ExerciseCounter):
         self._last_elbow_pos: Optional[Tuple[float, float]] = None
         self._initial_shoulder_pos: Optional[Tuple[float, float]] = None
         
-        self._min_angle_in_rep = float('inf')
-        self._max_angle_in_rep = 0.0
-        self._rep_start_time: Optional[float] = None
-        self._rep_end_time: Optional[float] = None
         self._rep_metrics: List[Dict[str, Any]] = []
         
         # Smoothing buffers
@@ -140,37 +146,6 @@ class BicepCurlCounter(ExerciseCounter):
             # Wrists
             'left_wrist', 'right_wrist'
         ]
-    
-    def _detect_active_arm(self, left_angle: float, right_angle: float) -> str:
-        """
-        Detect which arm is actively curling based on angle change.
-        
-        Args:
-            left_angle: Current left elbow angle
-            right_angle: Current right elbow angle
-            
-        Returns:
-            "left", "right", or "both"
-        """
-        if not hasattr(self, '_prev_left'):
-            self._prev_left = left_angle
-            self._prev_right = right_angle
-            return "right"  # Default
-        
-        # Calculate rate of change
-        left_change = abs(left_angle - self._prev_left)
-        right_change = abs(right_angle - self._prev_right)
-        
-        self._prev_left = left_angle
-        self._prev_right = right_angle
-        
-        # Detect which arm is moving more
-        if left_change > right_change + 5:  # Left moving significantly more
-            return "left"
-        elif right_change > left_change + 5:  # Right moving significantly more
-            return "right"
-        else:
-            return "both"
     
     def _check_elbow_position(self, elbow_pos: Tuple[float, float], shoulder_pos: Tuple[float, float]) -> bool:
         """
@@ -223,6 +198,7 @@ class BicepCurlCounter(ExerciseCounter):
         
         # Calculate movement from last frame
         movement = calculate_distance(shoulder_pos, self._last_shoulder_pos)
+        self._last_shoulder_pos = shoulder_pos
         self._max_shoulder_movement = max(self._max_shoulder_movement, movement)
         
         # Check against threshold
@@ -233,7 +209,6 @@ class BicepCurlCounter(ExerciseCounter):
                 self._form_warnings.append("Minimize shoulder movement")
             return False
         
-        self._last_shoulder_pos = shoulder_pos
         return True
     
     def update(self, landmarks: Dict[str, Tuple[float, float]], confidence: float) -> Tuple[int, Enum, float]:
@@ -252,8 +227,9 @@ class BicepCurlCounter(ExerciseCounter):
         
         # Reset if confidence is too low
         if confidence < self.config.min_confidence:
-            if self.state != BicepCurlState.IDLE:
-                self.state = BicepCurlState.IDLE
+            self.state = BicepCurlState.IDLE
+            for arm in self._arms.values():
+                arm.state = BicepCurlState.IDLE
             return self.count, self.state, self._last_elbow_angle
         
         # Extract required landmarks
@@ -284,150 +260,116 @@ class BicepCurlCounter(ExerciseCounter):
         smoothed_left = np.mean(self._left_buffer)
         smoothed_right = np.mean(self._right_buffer)
         
-        # Detect active arm
-        active = self._detect_active_arm(smoothed_left, smoothed_right)
-        
-        # Determine which angle to use for counting
-        if self.config.track_both_arms:
-            # Use average if both arms are moving similarly
-            if active == "both":
-                elbow_angle = (smoothed_left + smoothed_right) / 2.0
-                self.active_arm = "both"
-                shoulder_pos = ((left_shoulder[0] + right_shoulder[0]) / 2,
-                               (left_shoulder[1] + right_shoulder[1]) / 2)
-                elbow_pos = ((left_elbow[0] + right_elbow[0]) / 2,
-                            (left_elbow[1] + right_elbow[1]) / 2)
-            else:
-                # Track the more active arm
-                self.active_arm = active
-                if active == "left":
-                    elbow_angle = smoothed_left
-                    shoulder_pos = left_shoulder
-                    elbow_pos = left_elbow
-                else:  # right or default
-                    elbow_angle = smoothed_right
-                    shoulder_pos = right_shoulder
-                    elbow_pos = right_elbow
-        else:
-            # Track specific arm (default right)
-            self.active_arm = "right"
-            elbow_angle = smoothed_right
-            shoulder_pos = right_shoulder
-            elbow_pos = right_elbow
-        
-        self._last_elbow_angle = elbow_angle
+        # Follow each arm on its own: in alternating curls one arm is already coming up
+        # while the other is still on its way down.
+        now = time.time()
+        angles = {'left': smoothed_left, 'right': smoothed_right}
+        if not self.config.track_both_arms:
+            del angles['left']
+        for side, angle in angles.items():
+            if self._update_arm(self._arms[side], angle):
+                self._finish_curl(side, now)
+
+        # Show the arm that is doing the work. An arm that never straightens is a bad
+        # guess of the arm hidden behind the body.
+        visible = [side for side in angles if self._arms[side].state != BicepCurlState.IDLE] or list(angles)
+        lead = min(visible, key=lambda side: angles[side])
+        self.state = self._arms[lead].state
+        self._last_elbow_angle = angles[lead]
         
         # Check form
-        self._check_elbow_position(elbow_pos, shoulder_pos)
+        shoulder_pos = joint_midpoint(landmarks, 'shoulder')
+        self._check_elbow_position(joint_midpoint(landmarks, 'elbow'), shoulder_pos)
         self._check_shoulder_stability(shoulder_pos)
         
-        # Update FSM state
-        self._update_state(elbow_angle)
-        
-        return self.count, self.state, elbow_angle
+        self._total_valid_frames += 1
+        return self.count, self.state, self._last_elbow_angle
     
-    def _update_state(self, angle: float) -> None:
+    def _update_arm(self, arm: _Arm, angle: float) -> bool:
         """
-        Update FSM based on current elbow angle.
+        Update the FSM of one arm.
         
         Args:
-            angle: Current smoothed elbow angle
+            arm: The arm to update
+            angle: Its current smoothed elbow angle
+
+        Returns:
+            True when this frame completes a curl
         """
         cfg = self.config
         
-        # State transitions with hysteresis
-        if self.state == BicepCurlState.IDLE:
-            # IDLE -> DOWN: Arms extended
+        if arm.state == BicepCurlState.IDLE:
+            # IDLE -> DOWN: Arm extended
             if angle > cfg.extension_threshold:
-                self.state = BicepCurlState.DOWN
-                self._total_valid_frames += 1
+                arm.state = BicepCurlState.DOWN
+            return False
         
-        elif self.state == BicepCurlState.DOWN:
+        if arm.state == BicepCurlState.DOWN:
             # DOWN -> ASCENDING: Starting curl
             if angle < cfg.extension_threshold - cfg.buffer:
-                self.state = BicepCurlState.ASCENDING
-                self._rep_start_time = time.time()
-                self._min_angle_in_rep = angle
-                self._max_angle_in_rep = max(self._max_angle_in_rep, angle)
-                self._max_elbow_movement = 0.0
-                self._max_shoulder_movement = 0.0
+                arm.state = BicepCurlState.ASCENDING
+                arm.started_at = time.time()
+                arm.min_angle = arm.max_angle = angle
+            return False
         
-        elif self.state == BicepCurlState.ASCENDING:
-            # Update min angle (more flexed = smaller angle)
-            self._min_angle_in_rep = min(self._min_angle_in_rep, angle)
-            self._max_angle_in_rep = max(self._max_angle_in_rep, angle)
-            
-            # ASCENDING -> UP: Reached top position
-            if angle < cfg.flexion_threshold:
-                self.state = BicepCurlState.UP
-            
-            # ASCENDING -> DOWN: Aborted ascent
-            elif angle > cfg.extension_threshold:
-                self.state = BicepCurlState.DOWN
-                self._reset_rep_tracking()
+        arm.min_angle = min(arm.min_angle, angle)
+        arm.max_angle = max(arm.max_angle, angle)
         
-        elif self.state == BicepCurlState.UP:
-            # Update min angle
-            self._min_angle_in_rep = min(self._min_angle_in_rep, angle)
-            self._max_angle_in_rep = max(self._max_angle_in_rep, angle)
-            
+        if angle < cfg.flexion_threshold:
+            # ASCENDING -> UP: Reached top position (or DESCENDING -> UP: Aborted descent)
+            arm.state = BicepCurlState.UP
+        elif arm.state == BicepCurlState.UP and angle > cfg.flexion_threshold + cfg.buffer:
             # UP -> DESCENDING: Starting descent
-            if angle > cfg.flexion_threshold + cfg.buffer:
-                self.state = BicepCurlState.DESCENDING
-        
-        elif self.state == BicepCurlState.DESCENDING:
-            # Update max angle
-            self._max_angle_in_rep = max(self._max_angle_in_rep, angle)
-            
-            # DESCENDING -> DOWN: Completed rep
-            if angle > cfg.extension_threshold:
-                self.count += 1
-                self.state = BicepCurlState.DOWN
-                self._rep_end_time = time.time()
-                self._store_rep_metrics()
-                self._reset_rep_tracking()
-            
-            # DESCENDING -> UP: Aborted descent
-            elif angle < cfg.flexion_threshold:
-                self.state = BicepCurlState.UP
-        
-        self._total_valid_frames += 1
+            arm.state = BicepCurlState.DESCENDING
+        elif angle > cfg.extension_threshold:
+            # DESCENDING -> DOWN: Completed rep (ASCENDING -> DOWN: Aborted ascent)
+            completed = arm.state == BicepCurlState.DESCENDING
+            arm.state = BicepCurlState.DOWN
+            return completed
+        return False
     
-    def _store_rep_metrics(self) -> None:
-        """Store metrics for the completed repetition."""
-        if self._rep_start_time and self._rep_end_time:
-            duration = self._rep_end_time - self._rep_start_time
-        else:
-            duration = 0.0
-        
+    def _finish_curl(self, side: str, now: float) -> None:
+        """Count a completed curl. Both arms moving together are one rep."""
+        arm = self._arms[side]
+        duration = now - arm.started_at
+        last = self._rep_metrics[-1] if self._rep_metrics else None
+
+        if last and last['arm_used'] not in ('both', side):
+            # Together the arms start or finish at about the same time; alternating
+            # arms are half a curl apart.
+            started_apart = abs(arm.started_at - self._last_curl_times[0])
+            finished_apart = now - self._last_curl_times[1]
+            if min(started_apart, finished_apart) < duration / 4:
+                last['arm_used'] = 'both'
+                return
+
+        self.count += 1
+        self._last_curl_times = (arm.started_at, now)
         self._rep_metrics.append({
             'rep_number': len(self._rep_metrics) + 1,
-            'arm_used': self.active_arm,
-            'min_angle': self._min_angle_in_rep,
-            'max_angle': self._max_angle_in_rep,
-            'range_of_motion': self._max_angle_in_rep - self._min_angle_in_rep,
+            'arm_used': side,
+            'min_angle': arm.min_angle,
+            'max_angle': arm.max_angle,
+            'range_of_motion': arm.max_angle - arm.min_angle,
             'duration': duration,
             'max_elbow_movement': self._max_elbow_movement,
             'max_shoulder_movement': self._max_shoulder_movement,
-            'depth_quality': self._classify_depth_quality(),
+            'depth_quality': self._classify_depth_quality(arm.min_angle),
             'form_issues': self._form_warnings.copy() if self._form_warnings else []
         })
+        self._reset_rep_tracking()
     
-    def _classify_depth_quality(self) -> str:
+    def _classify_depth_quality(self, min_angle: float) -> str:
         """Classify the quality of curl depth."""
-        if self._min_angle_in_rep <= self.config.flexion_threshold:
+        if min_angle <= self.config.flexion_threshold:
             return "full_range"
-        elif self._min_angle_in_rep <= self.config.flexion_threshold + 20:
+        elif min_angle <= self.config.flexion_threshold + 20:
             return "partial"
         else:
             return "very_partial"
     
     def _reset_rep_tracking(self) -> None:
         """Reset tracking variables for a new rep."""
-        self._min_angle_in_rep = float('inf')
-        self._max_angle_in_rep = 0.0
-        self._rep_start_time = None
-        self._rep_end_time = None
         self._last_shoulder_pos = None
         self._last_elbow_pos = None
         self._initial_shoulder_pos = None
@@ -441,16 +383,12 @@ class BicepCurlCounter(ExerciseCounter):
         self._last_elbow_angle = 0.0
         self._left_buffer.clear()
         self._right_buffer.clear()
+        self._arms = {'left': _Arm(), 'right': _Arm()}
         self._reset_rep_tracking()
         self._rep_metrics = []
         self._form_warnings = []
         self._total_valid_frames = 0
         self._total_frames = 0
-        
-        if hasattr(self, '_prev_left'):
-            delattr(self, '_prev_left')
-        if hasattr(self, '_prev_right'):
-            delattr(self, '_prev_right')
     
     def get_progress(self) -> float:
         """
@@ -510,8 +448,6 @@ class BicepCurlCounter(ExerciseCounter):
         
         # Feedback for DOWN state
         if self.state == BicepCurlState.DOWN:
-            if angle < cfg.extension_threshold - 10:
-                return "Fully extend your arms at the bottom"
             return "Ready - curl the weight up"
         
         # Feedback for ASCENDING

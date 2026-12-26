@@ -33,18 +33,21 @@ export function AssignProgramScreen() {
     const [assigningId, setAssigningId] = useState(null);
     const [assigned, setAssigned] = useState(null);
     const [error, setError] = useState('');
+    const [isLoading, setIsLoading] = useState(true);
+    const [loadError, setLoadError] = useState('');
 
     const refresh = useCallback(async () => {
+        setIsLoading(true);
+        setLoadError('');
         try {
-            setClients(await listClients());
+            setClients(await listClients().catch(async (err) => {
+                if (err?.status !== 401 || !(await ensureFreshAccessToken())) throw err;
+                return listClients();
+            }));
         } catch (err) {
-            if (err?.status === 401 && (await ensureFreshAccessToken())) {
-                try {
-                    setClients(await listClients());
-                } catch {
-                    // empty state shown
-                }
-            }
+            setLoadError(err?.message || 'Could not load your clients.');
+        } finally {
+            setIsLoading(false);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
@@ -103,6 +106,13 @@ export function AssignProgramScreen() {
               onPress={() => router.back()}
             />
           </Card>
+        ) : loadError ? (
+          <Card style={styles.emptyCard}>
+            <Text accessibilityRole="alert" style={[styles.empty, { color: colors.danger }]}>{loadError}</Text>
+            <PrimaryButton title="Try again" icon="refresh-outline" variant="secondary" onPress={refresh} />
+          </Card>
+        ) : isLoading ? (
+          <Text style={[styles.empty, { color: colors.textSecondary }]}>Loading your clients…</Text>
         ) : clients.length === 0 ? (
           <Card style={styles.emptyCard}>
             <Ionicons name="people-outline" size={28} color={colors.textSecondary} />

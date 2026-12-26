@@ -16,14 +16,16 @@ export function buildSuggestedRepTarget({
   fallbackReps = 10,
   exerciseId = lastSession?.exerciseId ?? lastSession?.exerciseName,
 }) {
-  const readiness = prediction?.readinessScore ?? 70;
-  const level = prediction?.fatigueLevel ?? 'moderate';
   const meta = getExerciseMetadata(exerciseId);
   const lastReps = Number(lastSession?.reps);
   const baseReps = Number.isFinite(lastReps) && lastReps > 0 ? lastReps : fallbackReps;
   const minimum = meta.measurementType === 'hold' ? 10 : 3;
   const unit = meta.measurementType === 'hold' ? 'seconds' : 'reps';
 
+  if (!prediction) {
+    return { targetReps: fallbackReps, label: 'Your target', detail: 'Choose a target for this workout.', unit };
+  }
+  const { readinessScore: readiness, fatigueLevel: level } = prediction;
   if (level === 'high' || readiness < 48) {
     return {
       targetReps: Math.max(minimum, Math.round(baseReps * 0.6)),
@@ -45,7 +47,7 @@ export function buildSuggestedRepTarget({
   return {
     targetReps: Math.max(minimum, baseReps + (meta.measurementType === 'hold' ? 5 : baseReps >= 10 ? 2 : 1)),
     label: 'Progress target',
-    detail: "You're fresh, so try to match or slightly beat last time.",
+    detail: "Consider matching your last workout if it feels comfortable.",
     unit,
   };
 }
@@ -64,12 +66,12 @@ export function fatigueLabel(level) {
 // The headline leads with what to do, not a technical term.
 export function fatigueHeadline(level) {
   if (level === 'high') {
-    return "You're very tired: go easy or rest today";
+    return "Higher estimated fatigue. Consider a lighter workout or rest.";
   }
   if (level === 'low') {
-    return "You're fresh: go for your full workout";
+    return "Lower estimated fatigue. Choose a comfortable pace.";
   }
-  return "You're a bit tired: keep today light";
+  return "Moderate estimated fatigue. Consider a lighter workout.";
 }
 
 // A form score of 0 (or none) means the camera could not score the set,

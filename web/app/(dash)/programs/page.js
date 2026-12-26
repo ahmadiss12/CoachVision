@@ -457,7 +457,7 @@ function ProgramBuilder({ program = null, onSaved, onCancel }) {
                   <NumberField label={meta?.hold ? 'sec' : 'reps'} a11yLabel={`${exLabel} ${meta?.hold ? 'seconds' : 'reps'}`} value={exercise.targetReps} min={1} max={500} onChange={(v) => patchExercise(day.dayIndex, position, { targetReps: v })} />
                   <NumberField label="rest s" a11yLabel={`${exLabel} rest seconds`} value={exercise.restSeconds} min={0} max={600} onChange={(v) => patchExercise(day.dayIndex, position, { restSeconds: v })} />
                   {meta?.load ? (
-                    <NumberField label="kg" a11yLabel={`${exLabel} added weight in kg`} value={exercise.externalLoadKg} min={0} max={300} onChange={(v) => patchExercise(day.dayIndex, position, { externalLoadKg: v })} />
+                    <NumberField label="kg" a11yLabel={`${exLabel} added weight in kg`} value={exercise.externalLoadKg} min={0} max={300} step="any" onChange={(v) => patchExercise(day.dayIndex, position, { externalLoadKg: v })} />
                   ) : null}
                   <button
                     type="button"
@@ -520,7 +520,9 @@ function ProgramBuilder({ program = null, onSaved, onCancel }) {
   );
 }
 
-function NumberField({ label, a11yLabel, value, min, max, onChange }) {
+function NumberField({ label, a11yLabel, value, min, max, step = 1, onChange }) {
+  // The text while someone types, so the field can be cleared and typed again.
+  const [text, setText] = useState(null);
   return (
     <label className="row" style={{ gap: 5 }}>
       <span className="muted" style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase' }} aria-hidden="true">
@@ -531,10 +533,15 @@ function NumberField({ label, a11yLabel, value, min, max, onChange }) {
         type="number"
         aria-label={a11yLabel}
         style={{ width: 74 }}
-        value={value}
+        value={text ?? value}
         min={min}
         max={max}
-        onChange={(e) => onChange(Math.max(min, Math.min(max, Number(e.target.value) || 0)))}
+        step={step}
+        onChange={(e) => {
+          setText(e.target.value);
+          if (e.target.value !== '') onChange(Math.max(min, Math.min(max, Number(e.target.value) || 0)));
+        }}
+        onBlur={() => setText(null)}
       />
     </label>
   );

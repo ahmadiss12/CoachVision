@@ -7,10 +7,11 @@ Similar to plank but for lower body.
 from enum import Enum
 from dataclasses import dataclass
 from typing import Tuple, Optional, Dict, Any, List
+import math
 import time
 import numpy as np
 
-from ..utils.geometry import calculate_angle
+from ..utils.geometry import calculate_angle, joint_midpoint
 from .interface import ExerciseCounter, RepCounterConfig
 from .reference_angles import (
     WALL_SIT_KNEE_TARGET_DEG,
@@ -51,6 +52,9 @@ class WallSitConfig(RepCounterConfig):
     # Rest time after form break
     recovery_time: float = 2.0
     
+    # Longest time without a frame that still belongs to the same hold (seconds)
+    max_frame_gap: float = 1.5
+
     # Knee position threshold (prevent knees going over toes)
     knee_over_toe_threshold: float = 0.1  # Normalized distance
     
@@ -69,7 +73,7 @@ class WallSitCounter(ExerciseCounter):
     Tracks:
     - Hold duration with proper form
     - Knee angle (should be ~90°)
-    - Back angle (should be perpendicular to ground)
+    - Back angle (0° = upright, flat against the wall)
     - Knee position relative to ankles (should not pass toes)
     """
     
@@ -85,7 +89,9 @@ class WallSitCounter(ExerciseCounter):
         self._hold_start_time: Optional[float] = None
         self._break_start_time: Optional[float] = None
         self._total_hold_time = 0.0
+        self._finished_hold_time = 0.0  # Holds that have already ended
         self._current_hold_duration = 0.0
+        self._last_frame_time: Optional[float] = None
         
         # Angle tracking
         self._last_knee_angle = 0.0
@@ -173,7 +179,7 @@ class WallSitCounter(ExerciseCounter):
         # Angle between shoulder-hip line and vertical
         angle = calculate_angle(shoulder, hip, vertical_ref)
         
-        # 90° = back perpendicular to ground (parallel to wall)
+        # 0° = back perpendicular to ground (flat against the wall)
         return angle
     
     def _check_knee_angle(self, knee_angle: float) -> bool:
@@ -195,16 +201,14 @@ class WallSitCounter(ExerciseCounter):
         self._max_back_deviation = max(self._max_back_deviation, deviation)
         
         if deviation > self.config.back_angle_tolerance:
-            if back_angle > self.config.back_angle_target:
-                self._form_warnings.append("Lean back into the wall")
-            else:
-                self._form_warnings.append("Don't lean forward - back against wall")
+            self._form_warnings.append("Lean back into the wall")
             return False
         return True
     
     def _check_knee_over_toe(self, 
                             knee_pos: Tuple[float, float], 
-                            ankle_pos: Tuple[float, float]) -> bool:
+                            ankle_pos: Tuple[float, float],
+                            hip_pos: Tuple[float, float]) -> bool:
         """Check if knees extend past toes (bad form)."""
         # In normalized coordinates, knee should be behind ankle
         # For side view, we check x-coordinate difference
@@ -213,8 +217,9 @@ class WallSitCounter(ExerciseCounter):
             self._initial_ankle_pos = ankle_pos
             return True
         
-        # Calculate how far knee is in front of ankle
-        knee_forward = knee_pos[0] - ankle_pos[0]
+        # Calculate how far knee is in front of ankle (the thighs point forward)
+        facing = 1 if knee_pos[0] >= hip_pos[0] else -1
+        knee_forward = (knee_pos[0] - ankle_pos[0]) * facing
         self._max_knee_over_toe = max(self._max_knee_over_toe, knee_forward)
         
         if knee_forward > self.config.knee_over_toe_threshold:
@@ -234,6 +239,7 @@ class WallSitCounter(ExerciseCounter):
         self._form_warnings = []
         
         current_time = time.time()
+        self._end_hold_after_gap(current_time)
         
         if confidence < self.config.min_confidence:
             if self.state != WallSitState.IDLE:
@@ -283,7 +289,7 @@ class WallSitCounter(ExerciseCounter):
         # Check form
         knee_ok = self._check_knee_angle(smoothed_knee)
         back_ok = self._check_back_angle(smoothed_back)
-        toe_ok = self._check_knee_over_toe(knee_pos, ankle_pos)
+        toe_ok = self._check_knee_over_toe(knee_pos, ankle_pos, joint_midpoint(landmarks, 'hip'))
         
         form_ok = knee_ok and back_ok and toe_ok
         
@@ -296,7 +302,7 @@ class WallSitCounter(ExerciseCounter):
                 self._hold_start_time = current_time
             else:
                 self._current_hold_duration = current_time - self._hold_start_time
-                self._total_hold_time += (1.0 / 30)  # Approximate per frame
+                self._total_hold_time = self._finished_hold_time + self._current_hold_duration
                 
                 if self._current_hold_duration > self._best_hold_duration:
                     self._best_hold_duration = self._current_hold_duration
@@ -309,6 +315,18 @@ class WallSitCounter(ExerciseCounter):
         
         return self.hold_count, self.state, smoothed_knee
     
+    def _end_hold_after_gap(self, current_time: float) -> None:
+        """
+        End the running hold if no frame arrived for a while.
+
+        The set was paused or the camera lost the athlete, and that time does
+        not belong to the hold.
+        """
+        last, self._last_frame_time = self._last_frame_time, current_time
+        if last is not None and current_time - last > self.config.max_frame_gap and self.state == WallSitState.HOLDING:
+            self._end_hold_session(last)
+            self.state = WallSitState.IDLE
+
     def _update_state(self, form_ok: bool, current_time: float) -> None:
         """Update FSM based on form status."""
         
@@ -342,6 +360,8 @@ class WallSitCounter(ExerciseCounter):
         """End current hold session and record metrics."""
         if self._hold_start_time is not None:
             duration = end_time - self._hold_start_time
+            self._finished_hold_time += duration
+            self._total_hold_time = self._finished_hold_time
             
             # Only count holds that meet minimum duration
             if duration >= self.config.min_hold_time:
@@ -397,7 +417,9 @@ class WallSitCounter(ExerciseCounter):
         self._hold_start_time = None
         self._break_start_time = None
         self._total_hold_time = 0.0
+        self._finished_hold_time = 0.0
         self._current_hold_duration = 0.0
+        self._last_frame_time = None
         self._knee_buffer.clear()
         self._back_buffer.clear()
         self._knee_history.clear()
@@ -444,15 +466,15 @@ class WallSitCounter(ExerciseCounter):
             return self._form_warnings[0]
         
         if self.state == WallSitState.IDLE:
-            return "Stand with back against wall"
+            return "Back against the wall, then slide down until your thighs are level"
         
         if self.state == WallSitState.HOLDING:
             if self._hold_start_time:
                 duration = time.time() - self._hold_start_time
                 
                 if duration < self.config.min_hold_time:
-                    remaining = self.config.min_hold_time - duration
-                    return f"Hold for {remaining:.1f} more seconds"
+                    remaining = math.ceil(self.config.min_hold_time - duration)
+                    return f"Hold for {remaining} more second{'' if remaining == 1 else 's'}"
                 elif duration < self.config.good_hold_time:
                     return "Good form! Keep holding"
                 elif duration < self.config.excellent_hold_time:
@@ -469,8 +491,9 @@ class WallSitCounter(ExerciseCounter):
     
     def get_current_hold_duration(self) -> float:
         """Get duration of current hold."""
+        # As of the last frame: walking back to the phone is not hold time
         if self.state == WallSitState.HOLDING and self._hold_start_time:
-            return time.time() - self._hold_start_time
+            return self._current_hold_duration
         return 0.0
     
     def get_total_hold_time(self) -> float:

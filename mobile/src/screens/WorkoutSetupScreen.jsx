@@ -2,8 +2,11 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, BackHandler, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { LEGAL_PAGES, openLegalPage } from '../services/legal-pages';
+import { canUseLiveAnalysis, rememberLiveAnalysis } from '../services/live-permission';
+import { grantLiveConsent, readinessAnswers } from '../services/workout-privacy';
 import { AiPrefetch } from '../components/AiPrefetch';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -13,6 +16,7 @@ import {
     fatigueHeadline,
     findLatestSessionForExercise,
 } from '../services/fatigue-plan';
+import { toPlainDigits } from '../services/number-input';
 import { useAppState } from '../state/app-state';
 import { getThemeColors } from '../theme/colors';
 const exercises = [
@@ -30,9 +34,9 @@ const exercises = [
     { id: 'wall_sit', label: 'Wall sit', image: require('@/images/wall_sit.jpg') },
 ];
 const difficulties = [
-    { id: 'beginner', label: 'Beginner', hint: 'Lighter load, more rest', icon: 'leaf-outline' },
-    { id: 'intermediate', label: 'Intermediate', hint: 'Balanced challenge', icon: 'speedometer-outline' },
-    { id: 'advanced', label: 'Advanced', hint: 'Harder thresholds', icon: 'flame-outline' },
+    { id: 'beginner', label: 'Beginner', hint: 'More forgiving form check', icon: 'leaf-outline' },
+    { id: 'intermediate', label: 'Intermediate', hint: 'Standard form check', icon: 'speedometer-outline' },
+    { id: 'advanced', label: 'Advanced', hint: 'Strict form check', icon: 'flame-outline' },
 ];
 const GRID_GAP = 12;
 const H_PADDING = 20;
@@ -118,9 +122,9 @@ export function WorkoutSetupScreen() {
         availableExercises,
         latestError,
         themeMode,
+        authUser,
         profile,
         history,
-        latestFatiguePrediction,
         predictFatigue,
         loadFatigueHistory,
         workoutPreferences,
@@ -133,13 +137,14 @@ export function WorkoutSetupScreen() {
     const [difficulty, setDifficulty] = useState(preferredDifficulty);
     const [targetReps, setTargetReps] = useState(10);
     const [targetSets, setTargetSets] = useState(1);
-    const [sleepHours, setSleepHours] = useState(7.5);
-    const [muscleSoreness, setMuscleSoreness] = useState(2);
-    const [stress, setStress] = useState(2);
+    const [consentOpen, setConsentOpen] = useState(false);
+    const [answers, setAnswers] = useState(null);
+    const [check, setCheck] = useState(null);
+    const report = answers && readinessAnswers(answers);
     const [externalLoadKg, setExternalLoadKg] = useState(0);
     const [isCheckingReadiness, setIsCheckingReadiness] = useState(false);
     const readinessRequestIdRef = useRef(0);
-    const targetRepsRef = useRef(targetReps);
+
     const planParams = useLocalSearchParams();
     // Opened from "Start with <exercise>" on Today's plan: the coach's target
     // (already adjusted for today) wins over the readiness suggestion.
@@ -173,9 +178,7 @@ export function WorkoutSetupScreen() {
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
-    useEffect(() => {
-        targetRepsRef.current = targetReps;
-    }, [targetReps]);
+
     useEffect(() => {
         setDifficulty(preferredDifficulty);
     }, [preferredDifficulty]);
@@ -219,16 +222,23 @@ export function WorkoutSetupScreen() {
     // slow connection. Ignore extra taps meanwhile so only one session starts.
     const startingRef = useRef(false);
     const [isStarting, setIsStarting] = useState(false);
-    const begin = async () => {
-        if (!selectedExercise || startingRef.current)
+    const begin = async (accept = false) => {
+        if (!selectedExercise || startingRef.current || (accept && !consentOpen))
             return;
         startingRef.current = true;
         setIsStarting(true);
         try {
+            if (accept) {
+                await rememberLiveAnalysis(authUser?.id);
+            } else if (!(await canUseLiveAnalysis(authUser?.id))) {
+                setConsentOpen(true);
+                return;
+            }
             await startSelectedWorkout();
         }
         finally {
             startingRef.current = false;
+            if (accept) setConsentOpen(false);
             setIsStarting(false);
         }
     };
@@ -244,21 +254,16 @@ export function WorkoutSetupScreen() {
             measurementType: meta.measurementType,
             metricLabel: meta.metricLabel,
             fatiguePrediction: activeFatiguePrediction,
-            readinessContext: {
-                sleepHours,
-                muscleSoreness,
-                stress,
-                externalLoadKg: loadKg,
-                bodyWeightKg: profile?.weightKg,
-            },
+            externalLoadKg: loadKg,
+            readinessContext: check?.context ?? null,
         });
         if (started) {
+            grantLiveConsent(started);
+            resetCheck();
             router.push('/(app)/workout-live');
         }
     };
-    const activeFatiguePrediction = latestFatiguePrediction?.exerciseId === selectedExercise
-        ? latestFatiguePrediction
-        : null;
+    const activeFatiguePrediction = check?.prediction ?? null;
     const lastExerciseSession = useMemo(
         () => findLatestSessionForExercise(history, selectedExercise),
         [history, selectedExercise],
@@ -277,27 +282,22 @@ export function WorkoutSetupScreen() {
     const metricName = selectedMeta.measurementType === 'hold' ? 'seconds' : 'reps';
     const targetStep = selectedMeta.measurementType === 'hold' ? 5 : 1;
     const maxTarget = selectedMeta.measurementType === 'hold' ? 600 : 200;
-    const refreshReadiness = useCallback(async (exerciseId = selectedExercise, fallbackTargetOverride = null) => {
-        if (!exerciseId) {
-            return;
-        }
-        const requestId = readinessRequestIdRef.current + 1;
-        readinessRequestIdRef.current = requestId;
-        const meta = getExerciseMetadata(exerciseId);
-        const fallbackTarget = meta.measurementType === 'hold' ? 30 : 10;
+    const resetCheck = () => {
+        readinessRequestIdRef.current += 1;
+        setIsCheckingReadiness(false);
+        setShowReadinessDetails(false);
+        setAnswers(null);
+        if (check) setTargetReps(check.previousTarget);
+        setCheck(null);
+    };
+    const refreshReadiness = async () => {
+        if (!report || isCheckingReadiness || !selectedExercise) return;
+        const exerciseId = selectedExercise;
+        const requestId = ++readinessRequestIdRef.current;
         const loadKg = supportsExternalLoad(exerciseId) ? externalLoadKg : 0;
         setIsCheckingReadiness(true);
-        const prediction = await predictFatigue({
-            exerciseId,
-            userContext: {
-                sleepHours,
-                muscleSoreness,
-                stress,
-                externalLoadKg: loadKg,
-                bodyWeightKg: profile?.weightKg,
-            },
-            recentWindowDays: 14,
-        });
+        const context = { ...report, externalLoadKg: loadKg, bodyWeightKg: profile?.weightKg };
+        const prediction = await predictFatigue({ exerciseId, userContext: context, recentWindowDays: 14 });
         if (requestId !== readinessRequestIdRef.current) {
             return;
         }
@@ -312,51 +312,21 @@ export function WorkoutSetupScreen() {
             const plan = buildSuggestedRepTarget({
                 prediction,
                 lastSession,
-                fallbackReps: fallbackTargetOverride ?? fallbackTarget,
+                fallbackReps: targetReps,
                 exerciseId,
             });
             setTargetReps(plan.targetReps);
         }
+        if (prediction) setCheck({ prediction, context, previousTarget: targetReps });
         setIsCheckingReadiness(false);
-    }, [
-        externalLoadKg,
-        history,
-        planTarget,
-        loadFatigueHistory,
-        muscleSoreness,
-        predictFatigue,
-        profile?.weightKg,
-        selectedExercise,
-        sleepHours,
-        stress,
-    ]);
-
-    useEffect(() => {
-        if (!selectedExercise) {
-            return undefined;
-        }
-        const meta = getExerciseMetadata(selectedExercise);
-        const fallbackTarget = meta.measurementType === 'hold' ? 30 : 10;
-        const timer = setTimeout(() => {
-            refreshReadiness(selectedExercise, targetRepsRef.current || fallbackTarget);
-        }, 450);
-        return () => clearTimeout(timer);
-        // Recalculate only when user-facing readiness inputs change.
-        // Context function identities change after results arrive, which would loop the check.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [
-        externalLoadKg,
-        muscleSoreness,
-        selectedExercise,
-        sleepHours,
-        stress,
-    ]);
+    };
 
     const selectExercise = (exerciseId) => {
         if (!supportsExternalLoad(exerciseId)) {
             setExternalLoadKg(0);
         }
         const meta = getExerciseMetadata(exerciseId);
+        resetCheck();
         const defaultTarget = meta.measurementType === 'hold' ? 30 : 10;
         const isPlanExercise = Boolean(planTarget?.reps) && exerciseId === planTarget?.exerciseId;
         setTargetReps(isPlanExercise ? planTarget.reps : defaultTarget);
@@ -414,7 +384,7 @@ export function WorkoutSetupScreen() {
           </View>
           {latestError ? <Text style={[styles.error, { color: colors.danger }]}>{latestError}</Text> : null}
         </ScrollView>) : (<>
-        <ScrollView style={styles.fill} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScrollView automaticallyAdjustKeyboardInsets style={styles.fill} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <ScreenHeader
             showBack
             onBackPress={backToGrid}
@@ -423,60 +393,63 @@ export function WorkoutSetupScreen() {
             subtitle={exerciseLabel}
           />
 
+          <View style={[styles.cameraTip, { backgroundColor: colors.surfaceAlt }]}>
+            <Ionicons name="phone-portrait-outline" size={20} color={colors.brandAlt} />
+            <Text style={[styles.cameraTipText, { color: colors.textPrimary }]}>{selectedMeta.cameraTip}</Text>
+          </View>
+
           <View style={[styles.readinessCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.readinessHeader}>
               <View style={styles.readinessCopy}>
-                <Text style={[styles.panelTitle, { color: colors.textPrimary }]}>How you feel today</Text>
+                <Text style={[styles.panelTitle, { color: colors.textPrimary }]}>Optional readiness check</Text>
                 <Text style={[styles.panelHint, { color: colors.textSecondary }]}>
                   {isCheckingReadiness
-                    ? 'Updating automatically...'
+                    ? 'Checking your answers…'
                     : activeFatiguePrediction
                         ? fatigueHeadline(activeFatiguePrediction.fatigueLevel)
-                        : 'Set your sleep, soreness and stress below'}
+                        : 'Skip this and choose your own target, or add a check-in.'}
                 </Text>
               </View>
               <View style={[styles.scorePill, { borderColor: colors.border, backgroundColor: colors.surfaceAlt }]}>
                 <Text style={[styles.scoreValue, { color: colors.brandAlt }]}>
                   {activeFatiguePrediction?.readinessScore ?? '--'}
                 </Text>
-                <Text style={[styles.scoreLabel, { color: colors.textSecondary }]}>ready /100</Text>
+                <Text style={[styles.scoreLabel, { color: colors.textSecondary }]}>estimate /100</Text>
               </View>
             </View>
 
             <View style={styles.readinessInputs}>
-              <ReadinessStepper
-                label="Sleep"
-                value={`${sleepHours.toFixed(1)}h`}
-                spokenValue={`${sleepHours.toFixed(1)} hours`}
-                now={sleepHours}
-                min={4}
-                max={10}
-                onDecrease={() => setSleepHours((prev) => clamp(prev - 0.5, 4, 10))}
-                onIncrease={() => setSleepHours((prev) => clamp(prev + 0.5, 4, 10))}
-                colors={colors}
-              />
-              <ReadinessStepper
-                label="Soreness"
-                value={`${muscleSoreness}/5`}
-                spokenValue={`${muscleSoreness} out of 5`}
-                now={muscleSoreness}
-                min={1}
-                max={5}
-                onDecrease={() => setMuscleSoreness((prev) => clamp(prev - 1, 1, 5))}
-                onIncrease={() => setMuscleSoreness((prev) => clamp(prev + 1, 1, 5))}
-                colors={colors}
-              />
-              <ReadinessStepper
-                label="Stress"
-                value={`${stress}/5`}
-                spokenValue={`${stress} out of 5`}
-                now={stress}
-                min={1}
-                max={5}
-                onDecrease={() => setStress((prev) => clamp(prev - 1, 1, 5))}
-                onIncrease={() => setStress((prev) => clamp(prev + 1, 1, 5))}
-                colors={colors}
-              />
+              <Text style={[styles.panelHint, { color: colors.textSecondary }]}>
+                AI feedback and readiness estimates can be wrong. For fitness only. CoachVision does not provide medical advice, diagnose conditions or prevent injuries. Stop if you feel pain or dizziness.
+              </Text>
+              {!answers ? (
+                <PrimaryButton variant="secondary" title="Add readiness check" onPress={() => setAnswers({ sleep: '', soreness: '', stress: '' })} />
+              ) : (
+                <>
+                  {!check ? (
+                    <>
+                      <Text style={[styles.panelHint, { color: colors.textSecondary }]}>
+                        Checking sends and saves your answers, workout load and available profile weight on CoachVision servers for readiness estimates before and after training. Rate from 1 (low) to 5 (high).
+                      </Text>
+                      {[['sleep', 'Sleep hours (0–16)'], ['soreness', 'Soreness (1–5)'], ['stress', 'Stress (1–5)']].map(([key, label]) => (
+                        <View key={key} style={styles.stepperRow}>
+                          <Text style={[styles.stepperLabel, { color: colors.textSecondary }]}>{label}</Text>
+                          <TextInput
+                            accessibilityLabel={label}
+                            keyboardType={key === 'sleep' ? 'decimal-pad' : 'number-pad'}
+                            editable={!isCheckingReadiness}
+                            style={{ color: colors.textPrimary, borderColor: colors.border, borderWidth: 1, borderRadius: 10, padding: 12, minWidth: 76 }}
+                            value={answers[key]}
+                            onChangeText={(value) => setAnswers((prev) => ({ ...prev, [key]: toPlainDigits(value) }))}
+                          />
+                        </View>
+                      ))}
+                      <PrimaryButton title="Save and check readiness" disabled={!report} busy={isCheckingReadiness} onPress={refreshReadiness} />
+                    </>
+                  ) : null}
+                  <PrimaryButton variant="ghost" title={check || isCheckingReadiness ? 'Continue without using this check' : 'Skip readiness'} onPress={resetCheck} />
+                </>
+              )}
               {selectedSupportsLoad ? (
                 <ReadinessStepper
                   label="Load"
@@ -486,8 +459,8 @@ export function WorkoutSetupScreen() {
                   now={externalLoadKg}
                   min={0}
                   max={300}
-                  onDecrease={() => setExternalLoadKg((prev) => clamp(prev - 2, 0, 300))}
-                  onIncrease={() => setExternalLoadKg((prev) => clamp(prev + 2, 0, 300))}
+                  onDecrease={() => { if (check || isCheckingReadiness) resetCheck(); setExternalLoadKg((prev) => clamp(prev - 2, 0, 300)); }}
+                  onIncrease={() => { if (check || isCheckingReadiness) resetCheck(); setExternalLoadKg((prev) => clamp(prev + 2, 0, 300)); }}
                   colors={colors}
                 />
               ) : null}
@@ -581,12 +554,6 @@ export function WorkoutSetupScreen() {
               />
             </View>
 
-            <View style={[styles.autoCheckRow, { borderColor: colors.border }]}>
-              <Ionicons name={isCheckingReadiness ? 'sync-outline' : 'checkmark-circle-outline'} size={17} color={isCheckingReadiness ? colors.warning : colors.success} />
-              <Text style={[styles.autoCheckText, { color: colors.textSecondary }]}>
-                {isCheckingReadiness ? 'Updating...' : 'Updates as you change these'}
-              </Text>
-            </View>
           </View>
 
           <Text style={[styles.panelTitle, { color: colors.textPrimary }]} nativeID="intensity-label" accessibilityRole="header">Intensity</Text>
@@ -633,7 +600,24 @@ export function WorkoutSetupScreen() {
         {/* Start stays in reach while the person adjusts the check above. */}
         <View style={[styles.startBar, { backgroundColor: colors.background, borderTopColor: colors.border }]}>
           {latestError ? <Text style={[styles.error, { color: colors.danger }]}>{latestError}</Text> : null}
-          <PrimaryButton icon="videocam-outline" title={isStarting ? 'Starting…' : 'Start live session'} busy={isStarting} onPress={begin}/>
+          <PrimaryButton icon="videocam-outline" title={check ? 'Continue to live workout' : 'Continue without readiness'} busy={isStarting} onPress={() => { if (!check) resetCheck(); return begin(); }} />
+          <Modal visible={consentOpen} animationType="slide" onRequestClose={() => { if (!isStarting) setConsentOpen(false); }}>
+            <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+              <ScrollView contentContainerStyle={{ padding: 24, gap: 20 }}>
+                <Text accessibilityRole="header" style={[styles.panelTitle, { color: colors.textPrimary }]}>Allow live workout analysis?</Text>
+                <Text style={[styles.panelHint, { color: colors.textPrimary }]}>
+                  During live workouts, CoachVision uses your camera to estimate body positions on your device. Video stays on your device. When you start tracking, body landmark coordinates, timing and workout details go to CoachVision servers for rep counting and form feedback. Workout results, including reps and joint angles, are saved to your account. Linked coaches and administrators can observe live metrics. Administrators may also see numeric pose data.
+                </Text>
+                <Text style={[styles.panelHint, { color: colors.textPrimary }]}>
+                  This is fitness guidance only, not medical advice. AI may make mistakes. Your choice applies to future live workouts on this device. Withdraw it in Settings or tap Stop camera during a workout. Previously sent data may remain.
+                </Text>
+                {latestError ? <Text style={{ color: colors.danger }}>{latestError}</Text> : null}
+                <PrimaryButton variant="ghost" title="Privacy policy" onPress={() => openLegalPage(LEGAL_PAGES.privacy)} />
+                <PrimaryButton title="I agree and allow camera" busy={isStarting} onPress={() => begin(true)} />
+                <PrimaryButton variant="secondary" title="Decline and go back" disabled={isStarting} onPress={() => setConsentOpen(false)} />
+              </ScrollView>
+            </SafeAreaView>
+          </Modal>
         </View>
         </>)}
       <AiPrefetch />
@@ -682,6 +666,8 @@ const styles = StyleSheet.create({
         textAlign: 'center',
         marginTop: 8,
     },
+    cameraTip: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 8, padding: 12 },
+    cameraTipText: { flex: 1, fontSize: 14, fontWeight: '600', lineHeight: 20 },
     readinessCard: {
         borderRadius: 8,
         borderWidth: 1,
@@ -759,20 +745,6 @@ const styles = StyleSheet.create({
     targetCopy: { gap: 2 },
     targetTitle: { fontSize: 15, fontWeight: '800' },
     targetHint: { fontSize: 12, lineHeight: 17 },
-    autoCheckRow: {
-        minHeight: 38,
-        borderWidth: 1,
-        borderRadius: 8,
-        paddingHorizontal: 10,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-    },
-    autoCheckText: {
-        flex: 1,
-        fontSize: 12,
-        fontWeight: '800',
-    },
     intensityList: { gap: 10 },
     intensityCard: {
         borderRadius: 8,

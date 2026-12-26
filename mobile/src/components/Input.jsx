@@ -1,8 +1,11 @@
 import React, { useId, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { toPlainDigits } from '@/src/services/number-input';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
+
+const NUMBER_KEYBOARDS = ['numeric', 'number-pad', 'decimal-pad'];
 
 /**
  * A labelled text field. `error` outlines it in red, marks it invalid for
@@ -52,7 +55,7 @@ export function Input({
           autoCapitalize={autoCapitalize}
           editable={editable}
           style={[styles.input, { color: palette.textPrimary }]}
-          onChangeText={onChangeText}
+          onChangeText={NUMBER_KEYBOARDS.includes(keyboardType) ? (text) => onChangeText?.(toPlainDigits(text)) : onChangeText}
           onFocus={() => setIsFocused(true)}
           onBlur={() => setIsFocused(false)}
           accessibilityLabel={label}

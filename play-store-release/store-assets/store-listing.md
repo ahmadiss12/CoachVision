@@ -40,7 +40,7 @@ Your camera counts the reps. The AI watches your form. No equipment needed.
 
 ```
 CoachVision turns your phone camera into a form coach. Set it down, start your
-set, and the app counts every rep while checking how you actually move.
+set, and the app estimates your reps while checking how you actually move.
 
 No wearables. No extra equipment. Just your phone.
 
@@ -64,14 +64,14 @@ After every session you get a plain-language summary: what you did well, the
 issues that came up most often, and a short list of cues to focus on next time.
 
 Recovery and readiness
-Log your sleep, soreness, and stress, and CoachVision combines them with your
+If you log sleep, soreness and stress, CoachVision combines them with your
 recent training load to estimate how ready you are. It suggests whether to push,
 hold steady, or take an easier session, and explains the reasoning behind the
 number rather than hiding it.
 
 Progress tracking
-Full workout history, body weight and body-fat logging, BMI, and goal tracking.
-Export a daily coaching report as a PDF whenever you want a record.
+Review workouts over time. Body measurements and goals are optional.
+You can also export a daily coaching report as a PDF.
 
 
 EXERCISES SUPPORTED
@@ -85,69 +85,71 @@ Each exercise has beginner, intermediate, and advanced settings, so the depth
 and range expected of you changes with your level.
 
 
-YOUR CAMERA STAYS PRIVATE
+CAMERA AND PRIVACY
 
-This matters, so we will be direct about it: video from your workout is never
-uploaded and never stored. Pose detection runs entirely on your device. Only
-numeric joint coordinates leave your phone so the app can count reps and score
-form. There is no advertising, no third-party tracking, and no analytics SDK.
-
-You can permanently delete your account and all of your data at any time from
-Settings, without emailing anyone or waiting for approval.
+Enter your age to confirm you are 13 or older. Live tracking requires your
+agreement to camera processing and camera permission. Your phone extracts
+numeric pose landmarks. Our server receives the landmarks, timing and session
+details to score movement and save results. Workout video and images stay on
+your device. You can skip readiness questions and delete your account in Settings.
 
 
 WORKING WITH A TRAINER
 
-If you train with a coach, they can build programs, assign them to your week,
-review your completed sessions, and message you in the app. Trainers see only
-the clients who have accepted their invitation, and you can end the link at any
-time.
+Accepting an invitation lets your coach see your name, email, activity,
+workout history, recorded body weight and weight lifted. Coaches can assign
+programs, chat and observe live metrics. Administrators can also observe live
+metrics without a coach link. Unlink in My coach to end coach access. Report
+abuse in chat. Blocking stops messages and ends coaching.
 
 
 GOOD TO KNOW
 
 - Works best with your whole body in frame and reasonable lighting.
-- The camera is used only while a workout screen is open.
-- An internet connection is required during workouts.
-- CoachVision offers general fitness feedback. It is not a medical device and
-  does not diagnose, treat, or prevent any condition. Talk to a qualified
-  professional before starting a new exercise programme, especially if you have
-  an injury or a health condition.
+- An internet connection is required during live tracking.
+- Counts, form feedback and readiness estimates can be wrong. CoachVision is
+  not a medical device and does not diagnose, treat, cure, or prevent any
+  medical condition.
+  It provides general fitness guidance. Consult a healthcare professional
+  for medical advice, diagnosis or treatment.
+
 ```
 
 ---
 
-## Play Console — Data Safety answers
+## Draft Google Play Data safety and Apple App Privacy labels
 
-Based on what the code actually collects.
+Validate each row against the shipped app and its SDKs. On Play, declare data
+sent off device, including transient processing. On Apple, start with **linked
+to identity** for account-associated records and **App Functionality** for
+each row. Evaluate **Product Personalization** for tailored recommendations.
+Check both stores’ definitions for each transient field.
 
-**Data collected and sent off the device**
+| Off-device data | Google Play | Apple | Choice and purpose |
+|---|---|---|---|
+| Display name, email, account ID | Personal info → Name, Email address, User IDs | Contact Info → Name, Email Address and Identifiers → User ID | Required for account management, sign-in and recovery |
+| Age at signup, profile birth date | Personal info → Other info | Other Data Types | Age required for eligibility, birth date optional. Confirm transient age processing and signup agreements |
+| Profile picture | Photos and videos → Photos | User Content → Photos or Videos | Optional profile display |
+| Height, weight, body fat, sleep, soreness, stress, readiness | Health and fitness → Health info | Health & Fitness → Health | Inputs optional. Check automatic scores even when skipped |
+| Pose coordinates, timing, rep angles, loads, exercise history, goals | Health and fitness → Fitness info | Health & Fitness → Fitness | Required for live scoring and workout records. Goals and weight entries optional |
+| Coaching chat and reported messages | Messages → Other in-app messages | User Content → Emails or Text Messages | Optional coaching and abuse review |
+| Programs, report reasons | App activity → Other user-generated content | User Content → Other User Content | Optional coaching and moderation |
+| Coaching links, block actions | App activity → App interactions | Usage Data → Product Interaction | Optional access management and safety |
 
-| Category | Type | Collected | Shared | Purpose | Optional |
-|---|---|---|---|---|---|
-| Personal info | Email address | Yes | No | Account management | Required |
-| Personal info | Name (display name) | Yes | No | Account management, app functionality | Required |
-| Personal info | Photos (avatar) | Yes | No | App functionality | Optional |
-| Health & fitness | Fitness info | Yes | No | App functionality | Required |
-| Messages | Other in-app messages | Yes | No | App functionality | Optional |
-| App activity | Other user-generated content | Yes | No | App functionality | Required |
+**Play sharing.** Review email, account IDs, activity, messages and health and
+fitness records made available to independent coaches. Mark shared unless a
+documented exception applies to that transfer. Check user initiation and
+reasonable expectations for ongoing live and historical access separately.
+Check each processor’s role and terms. Internal admin access still needs
+disclosure in the policy. Use security and fraud prevention purposes where
+applicable to reports, blocks and account protection.
 
-**Answer these as follows**
-
-- Is all data encrypted in transit? **Yes** (HTTPS / WSS)
-- Do you provide a way for users to request data deletion? **Yes** — supply the
-  `/delete-account` URL
-- Camera: the app requests camera permission, but video is processed on-device
-  and never transmitted, so it is **not** declared as collected data. Only the
-  derived fitness metrics are declared, under Health & fitness.
-
-**Content rating** — answer the questionnaire honestly; a fitness app with no
-violent, sexual, or gambling content normally lands at Everyone / PEGI 3.
-
-**Ads** — declare that the app contains **no ads**.
-
-**Target audience** — 13+ or 18+. Must match the children's clause in the
-privacy policy, which currently states the app is not directed at under-13s.
+**Both stores.** Check whether each category can be skipped across all flows.
+Distinguish transient landmarks from retained fitness results. Exclude workout
+images only after verifying pose-only transport. Review IP logs, device IDs,
+diagnostics, SDK traffic and timing retention before declaring additional
+categories, encryption, no advertising or no tracking. See the
+[submission checklist](../submission-checklist.md).
 
 ---
 
@@ -170,9 +172,10 @@ privacy policy, which currently states the app is not directed at under-13s.
 |---|---|
 | Privacy policy | `https://web-ahmadiss12s-projects.vercel.app/privacy` |
 | Account deletion | `https://web-ahmadiss12s-projects.vercel.app/delete-account` |
+| Terms of service | `https://web-ahmadiss12s-projects.vercel.app/terms` |
 | Support email | ahmaisma555@gmail.com |
 
-Verified live and publicly reachable (HTTP 200, no login redirect).
+Verify all three pages in a signed-out browser before submission.
 
 Use the domain above, **not** the per-deployment URL that `vercel --prod`
 prints. Deployment URLs look like `web-ovj85f24m-...vercel.app` and change on

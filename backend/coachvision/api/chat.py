@@ -8,6 +8,8 @@ Design (deliberately SignalR-like, on plain WebSockets):
   isolation rule as every other trainer/client feature.
 """
 
+import re
+import unicodedata
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -15,41 +17,67 @@ from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
-    Query,
     WebSocket,
     WebSocketDisconnect,
     status,
 )
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session as DbSession
 
+from .ws_auth import receive_access_token
+
 from .deps import get_current_user
 from .schemas import ChatMessageResponse, ChatSendRequest, ConversationResponse
-from ..core.security import decode_token
-from ..db.models import ChatMessage, TrainerClient, User
+from ..db.models import ChatBlock, ChatMessage, ChatReport, TrainerClient, User
 from ..db.session import get_db
-from ..realtime.connection_manager import chat_registry
+from ..realtime.connection_manager import chat_registry, live_registry
 
 router = APIRouter()
 
 
-def _has_active_link(db: DbSession, user_a: UUID, user_b: UUID) -> bool:
-    return (
-        db.scalar(
-            select(TrainerClient.id).where(
-                or_(
-                    (TrainerClient.trainer_id == user_a) & (TrainerClient.client_id == user_b),
-                    (TrainerClient.trainer_id == user_b) & (TrainerClient.client_id == user_a),
-                ),
-                TrainerClient.status == "active",
-            )
-        )
-        is not None
+class ReportRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    message_id: UUID = Field(alias="messageId")
+    reason: str = Field(min_length=1, max_length=500)
+
+
+def blocked_partners(user_id: UUID):
+    return select(ChatBlock.blocked_id).where(ChatBlock.blocker_id == user_id).union(
+        select(ChatBlock.blocker_id).where(ChatBlock.blocked_id == user_id)
     )
+
+
+def _link_query(user_a: UUID, user_b: UUID):
+    return select(TrainerClient).where(
+        or_(
+            (TrainerClient.trainer_id == user_a) & (TrainerClient.client_id == user_b),
+            (TrainerClient.trainer_id == user_b) & (TrainerClient.client_id == user_a),
+        )
+    )
+
+
+def _has_active_link(db: DbSession, user_a: UUID, user_b: UUID) -> bool:
+    link = db.scalar(_link_query(user_a, user_b).where(
+        TrainerClient.status == "active"
+    ).with_for_update())
+    if link is None:
+        return False
+    eligible = db.scalar(
+        select(func.count(User.id)).where(
+            User.id.in_([user_a, user_b]),
+            User.id.not_in(blocked_partners(user_a)),
+            User.chat_banned.is_(False),
+        )
+    )
+    return eligible == 2
 
 
 def _partners_for(db: DbSession, user: User) -> list[User]:
     """Everyone this user can chat with: active links in either direction."""
+    if user.chat_banned:
+        return []
     partner_ids = set(
         db.scalars(
             select(TrainerClient.client_id).where(
@@ -65,7 +93,9 @@ def _partners_for(db: DbSession, user: User) -> list[User]:
     )
     if not partner_ids:
         return []
-    return list(db.scalars(select(User).where(User.id.in_(partner_ids))).all())
+    return list(db.scalars(select(User).where(
+        User.id.in_(partner_ids), User.id.not_in(blocked_partners(user.id)), User.chat_banned.is_(False)
+    )).all())
 
 
 @router.get("/chat/conversations", response_model=list[ConversationResponse])
@@ -77,7 +107,7 @@ def list_conversations(
     out: list[ConversationResponse] = []
     for partner in partners:
         last = db.scalars(
-            select(ChatMessage)
+            select(ChatMessage).where(ChatMessage.removed_at.is_(None))
             .where(
                 or_(
                     (ChatMessage.sender_id == current_user.id)
@@ -94,6 +124,7 @@ def list_conversations(
                 ChatMessage.sender_id == partner.id,
                 ChatMessage.recipient_id == current_user.id,
                 ChatMessage.read_at.is_(None),
+                ChatMessage.removed_at.is_(None),
             )
         )
         out.append(
@@ -115,10 +146,13 @@ def unread_count(
     db: DbSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, int]:
+    partners = [partner.id for partner in _partners_for(db, current_user)]
     total = db.scalar(
         select(func.count(ChatMessage.id)).where(
             ChatMessage.recipient_id == current_user.id,
+            ChatMessage.sender_id.in_(partners),
             ChatMessage.read_at.is_(None),
+            ChatMessage.removed_at.is_(None),
         )
     )
     return {"unread": int(total or 0)}
@@ -135,7 +169,7 @@ def get_messages(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
 
     rows = db.scalars(
-        select(ChatMessage)
+        select(ChatMessage).where(ChatMessage.removed_at.is_(None))
         .where(
             or_(
                 (ChatMessage.sender_id == current_user.id)
@@ -172,6 +206,7 @@ async def send_message(
     if not _has_active_link(db, current_user.id, partner_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
 
+    _check_body(payload.body)
     message = ChatMessage(
         sender_id=current_user.id,
         recipient_id=partner_id,
@@ -193,27 +228,96 @@ async def send_message(
     return response
 
 
+# Match whole phrases so exercise cues like "deadlift" remain unaffected.
+_ABUSE = re.compile(
+    r"\b(?:kill (?:yourself|urself)|go die|kys|(?:i will|i ll|ill|gonna) (?:kill|rape) (?:you|u)"
+    r"|send (?:me )?nudes|fuck (?:you|off)|bitch|asshole|faggot|nigger)\b"
+)
+
+
+def _check_body(body: str) -> None:
+    text = unicodedata.normalize("NFKD", body).casefold()
+    text = "".join(c for c in text if unicodedata.category(c) not in {"Cf", "Mn"})
+    text = text.translate(str.maketrans("01345@$", "oieasas"))
+    words = re.sub(r"[\W_]+", " ", text).strip()
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="Enter a message.")
+    if _ABUSE.search(words):
+        raise HTTPException(status_code=400, detail="Please remove abusive or sexual language.")
+
+
+@router.get("/chat/blocks")
+def list_blocks(db: DbSession = Depends(get_db), user: User = Depends(get_current_user)):
+    partners = db.scalars(select(User).join(ChatBlock, ChatBlock.blocked_id == User.id)
+                          .where(ChatBlock.blocker_id == user.id))
+    return [{"partnerId": p.id, "partnerName": p.display_name} for p in partners]
+
+
+@router.post("/chat/{partner_id}/block", status_code=204)
+async def block_partner(
+    partner_id: UUID, db: DbSession = Depends(get_db), user: User = Depends(get_current_user)
+) -> None:
+    links = db.scalars(_link_query(user.id, partner_id).with_for_update()).all()
+    if not links:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if not db.get(ChatBlock, (user.id, partner_id)):
+        db.add(ChatBlock(blocker_id=user.id, blocked_id=partner_id))
+    pairs = [(str(link.trainer_id), str(link.client_id)) for link in links]
+    for link in links:
+        if link.status == "active":
+            link.status = "ended"
+            link.ended_at = datetime.now(timezone.utc)
+    db.commit()
+    for trainer, client in pairs:
+        await live_registry.revoke_observers(trainer, client)
+
+
+@router.delete("/chat/{partner_id}/block", status_code=204)
+def unblock_partner(
+    partner_id: UUID, db: DbSession = Depends(get_db), user: User = Depends(get_current_user)
+) -> None:
+    block = db.get(ChatBlock, (user.id, partner_id))
+    if block:
+        db.delete(block)
+        db.commit()
+
+
+@router.post("/chat/{partner_id}/report", status_code=201)
+def report_message(
+    partner_id: UUID, payload: ReportRequest,
+    db: DbSession = Depends(get_db), user: User = Depends(get_current_user),
+):
+    message = db.scalar(select(ChatMessage).where(
+        ChatMessage.id == payload.message_id, ChatMessage.sender_id == partner_id,
+        ChatMessage.recipient_id == user.id,
+    ).with_for_update())
+    if message is None:
+        raise HTTPException(status_code=404, detail="Message not found")
+    report = db.scalar(select(ChatReport).where(ChatReport.message_id == message.id))
+    if report is None:
+        report = ChatReport(message_id=message.id, reason=payload.reason)
+        db.add(report)
+        db.commit()
+    return {"id": report.id, "status": report.status}
+
+
 @router.websocket("/ws/chat")
 async def websocket_chat(
     websocket: WebSocket,
-    token: str = Query(..., description="JWT access token"),
     db: DbSession = Depends(get_db),
 ) -> None:
     await websocket.accept()
     try:
-        payload = decode_token(token)
-        if payload.get("token_type") != "access":
-            raise ValueError("Invalid token type")
-        user_id = UUID(str(payload["sub"]))
-    except Exception:  # noqa: BLE001
+        user = get_current_user(await receive_access_token(websocket), db)
+        if user.chat_banned:
+            await websocket.close(code=4403)
+            return
+        key = str(user.id)
+        db.rollback()
+    except Exception:
         await websocket.close(code=4401)
         return
 
-    if db.get(User, user_id) is None:
-        await websocket.close(code=4401)
-        return
-
-    key = str(user_id)
     chat_registry.add(key, websocket)
     await websocket.send_json({"type": "connected"})
     try:

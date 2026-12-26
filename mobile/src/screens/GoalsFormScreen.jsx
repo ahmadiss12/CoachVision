@@ -22,25 +22,19 @@ function parseDecimal(text) {
     return Number.isFinite(value) ? value : null;
 }
 
-/** One message per field; every field is required (no made-up defaults). */
+/** Validate only the goals the user chose to enter. */
 export function getGoalErrors({ targetWeightKg, targetBodyFatPercent, weeklyWorkoutTarget }) {
     const errors = {};
     const weight = parseDecimal(targetWeightKg);
-    if (!String(targetWeightKg ?? '').trim()) {
-        errors.targetWeightKg = 'Enter your target weight in kg.';
-    } else if (weight === null || weight < 20 || weight > 400) {
+    if (String(targetWeightKg ?? '').trim() && (weight === null || weight < 20 || weight > 400)) {
         errors.targetWeightKg = 'Target weight should be between 20 and 400 kg.';
     }
     const bodyFat = parseDecimal(targetBodyFatPercent);
-    if (!String(targetBodyFatPercent ?? '').trim()) {
-        errors.targetBodyFatPercent = 'Enter your target body fat %.';
-    } else if (bodyFat === null || bodyFat < 1 || bodyFat > 70) {
+    if (String(targetBodyFatPercent ?? '').trim() && (bodyFat === null || bodyFat < 1 || bodyFat > 70)) {
         errors.targetBodyFatPercent = 'Target body fat should be between 1% and 70%.';
     }
     const weekly = parseDecimal(weeklyWorkoutTarget);
-    if (!String(weeklyWorkoutTarget ?? '').trim()) {
-        errors.weeklyWorkoutTarget = 'Enter how many workouts a week you aim for.';
-    } else if (weekly === null || !Number.isInteger(weekly) || weekly < 1 || weekly > 14) {
+    if (String(weeklyWorkoutTarget ?? '').trim() && (weekly === null || !Number.isInteger(weekly) || weekly < 1 || weekly > 14)) {
         errors.weeklyWorkoutTarget = 'Choose a whole number of workouts from 1 to 14.';
     }
     return errors;
@@ -48,15 +42,11 @@ export function getGoalErrors({ targetWeightKg, targetBodyFatPercent, weeklyWork
 
 export function GoalsFormScreen({ mode }) {
     const router = useRouter();
-    const { goals, profile, saveGoals, themeMode } = useAppState();
+    const { goals, saveGoals, themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
-    const [targetWeightKg, setTargetWeightKg] = useState(goals?.targetWeightKg ? String(goals.targetWeightKg) : profile?.weightKg ? String(profile.weightKg) : '');
-    const [targetBodyFatPercent, setTargetBodyFatPercent] = useState(goals?.targetBodyFatPercent
-        ? String(goals.targetBodyFatPercent)
-        : profile?.bodyFatPercent
-            ? String(profile.bodyFatPercent)
-            : '');
-    const [weeklyWorkoutTarget, setWeeklyWorkoutTarget] = useState(goals?.weeklyWorkoutTarget ? String(goals.weeklyWorkoutTarget) : '4');
+    const [targetWeightKg, setTargetWeightKg] = useState(String(goals?.targetWeightKg ?? ''));
+    const [targetBodyFatPercent, setTargetBodyFatPercent] = useState(String(goals?.targetBodyFatPercent ?? ''));
+    const [weeklyWorkoutTarget, setWeeklyWorkoutTarget] = useState(String(goals?.weeklyWorkoutTarget ?? ''));
     const [fieldErrors, setFieldErrors] = useState({});
     const edit = (field, setter) => (value) => {
         setter(value);
@@ -82,15 +72,15 @@ export function GoalsFormScreen({ mode }) {
         }
     };
     return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <ScrollView automaticallyAdjustKeyboardInsets contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <ScreenHeader
           showBack={mode !== 'onboarding'}
           icon="flag-outline"
           title={mode === 'onboarding' ? 'Set your goals' : 'Edit goals'}
-          subtitle={mode === 'onboarding'
-            ? 'Targets help CoachVision tune each session.'
-            : 'Adjust targets as your training changes.'}
+          subtitle="All fields are optional. You can change them later in Settings."
         />
+        {mode === 'onboarding' && <PrimaryButton variant="secondary" title="Skip for now"
+          onPress={() => router.replace('/(app)/(tabs)')}/>}
 
         <Card style={styles.formCard}>
           <Input icon="scale-outline" label="Target weight (kg)" value={targetWeightKg} keyboardType="decimal-pad" placeholder="e.g. 68" onChangeText={edit('targetWeightKg', setTargetWeightKg)} error={fieldErrors.targetWeightKg}/>
@@ -103,7 +93,7 @@ export function GoalsFormScreen({ mode }) {
             <Ionicons name="sparkles-outline" size={22} color={colors.brandAlt} aria-hidden />
           </View>
           <View style={styles.previewCopy}>
-            <Text style={[styles.previewTitle, { color: colors.textPrimary }]}>Goal profile ready</Text>
+            <Text style={[styles.previewTitle, { color: colors.textPrimary }]}>Weekly goal</Text>
             <Text style={[styles.previewText, { color: colors.textSecondary }]}>
               Weekly target: {Number.isInteger(weeklyPreview) && weeklyPreview >= 1 && weeklyPreview <= 14
                 ? `${weeklyPreview} ${weeklyPreview === 1 ? 'session' : 'sessions'}`

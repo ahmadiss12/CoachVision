@@ -7,10 +7,11 @@ Monitors hold duration and detects form breaks.
 from enum import Enum
 from dataclasses import dataclass
 from typing import Tuple, Optional, Dict, Any, List
+import math
 import time
 import numpy as np
 
-from ..utils.geometry import calculate_angle, calculate_distance
+from ..utils.geometry import calculate_angle, calculate_distance, is_standing_upright
 from .interface import ExerciseCounter, RepCounterConfig
 from .reference_angles import (
     PLANK_BODY_LINE_MIN_DEG,
@@ -53,6 +54,9 @@ class PlankConfig(RepCounterConfig):
     # Rest time after form break
     recovery_time: float = 2.0           # Time needed to reset after form break
     
+    # Longest time without a frame that still belongs to the same hold (seconds)
+    max_frame_gap: float = 1.5
+
     def __post_init__(self):
         """Validate configuration after initialization."""
         if hasattr(super(), '__post_init__'):
@@ -95,7 +99,9 @@ class PlankCounter(ExerciseCounter):
         self._hold_start_time: Optional[float] = None
         self._break_start_time: Optional[float] = None
         self._total_hold_time = 0.0
+        self._finished_hold_time = 0.0  # Holds that have already ended
         self._current_hold_duration = 0.0
+        self._last_frame_time: Optional[float] = None
         
         # Angle tracking
         self._last_body_angle = 0.0
@@ -265,6 +271,7 @@ class PlankCounter(ExerciseCounter):
         self._form_warnings = []
         
         current_time = time.time()
+        self._end_hold_after_gap(current_time)
         
         # Reset if confidence is too low
         if confidence < self.config.min_confidence:
@@ -287,6 +294,12 @@ class PlankCounter(ExerciseCounter):
         except KeyError as e:
             raise ValueError(f"Missing required landmark: {e}")
         
+        # Shoulders, hips and ankles also line up when standing: only time a body near the floor
+        if is_standing_upright(landmarks):
+            self._end_hold_session(current_time)
+            self.state = PlankState.IDLE
+            return self.hold_count, self.state, self._last_body_angle
+
         # Calculate body angle
         body_angle = self._calculate_body_angle(landmarks)
         
@@ -319,7 +332,7 @@ class PlankCounter(ExerciseCounter):
                 self._hold_start_time = current_time
             else:
                 self._current_hold_duration = current_time - self._hold_start_time
-                self._total_hold_time += (1.0 / 30)  # Approximate per frame
+                self._total_hold_time = self._finished_hold_time + self._current_hold_duration
                 
                 # Update best hold
                 if self._current_hold_duration > self._best_hold_duration:
@@ -334,6 +347,18 @@ class PlankCounter(ExerciseCounter):
         
         return self.hold_count, self.state, smoothed_angle
     
+    def _end_hold_after_gap(self, current_time: float) -> None:
+        """
+        End the running hold if no frame arrived for a while.
+
+        The set was paused or the camera lost the athlete, and that time does
+        not belong to the hold.
+        """
+        last, self._last_frame_time = self._last_frame_time, current_time
+        if last is not None and current_time - last > self.config.max_frame_gap and self.state == PlankState.HOLDING:
+            self._end_hold_session(last)
+            self.state = PlankState.IDLE
+
     def _update_state(self, angle: float, form_quality: str, hip_ok: bool, current_time: float) -> None:
         """
         Update FSM based on current form.
@@ -397,6 +422,8 @@ class PlankCounter(ExerciseCounter):
         """
         if self._hold_start_time is not None:
             duration = end_time - self._hold_start_time
+            self._finished_hold_time += duration
+            self._total_hold_time = self._finished_hold_time
             
             # Only count holds that meet minimum duration
             if duration >= self.config.min_hold_time:
@@ -445,7 +472,9 @@ class PlankCounter(ExerciseCounter):
         self._hold_start_time = None
         self._break_start_time = None
         self._total_hold_time = 0.0
+        self._finished_hold_time = 0.0
         self._current_hold_duration = 0.0
+        self._last_frame_time = None
         self._angle_buffer.clear()
         self._angle_history.clear()
         self._hip_height_history.clear()
@@ -514,8 +543,8 @@ class PlankCounter(ExerciseCounter):
                 duration = time.time() - self._hold_start_time
                 
                 if duration < self.config.min_hold_time:
-                    remaining = self.config.min_hold_time - duration
-                    return f"Hold for {remaining:.1f} more seconds"
+                    remaining = math.ceil(self.config.min_hold_time - duration)
+                    return f"Hold for {remaining} more second{'' if remaining == 1 else 's'}"
                 elif duration < self.config.good_hold_time:
                     return "Good form! Keep holding"
                 elif duration < self.config.excellent_hold_time:
@@ -547,8 +576,9 @@ class PlankCounter(ExerciseCounter):
         Returns:
             Current hold duration in seconds (0 if not holding)
         """
+        # As of the last frame: walking back to the phone is not hold time
         if self.state == PlankState.HOLDING and self._hold_start_time:
-            return time.time() - self._hold_start_time
+            return self._current_hold_duration
         return 0.0
     
     def get_total_hold_time(self) -> float:

@@ -1,3 +1,6 @@
+import { getExerciseMetadata } from '../../constants/exercise-metadata';
+import { isScored } from '../fatigue-plan';
+
 function escapeHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -51,7 +54,7 @@ function formatDuration(seconds) {
 
 function formatNumber(value, suffix = '') {
   const number = Number(value);
-  if (!Number.isFinite(number)) {
+  if (value === null || value === undefined || !Number.isFinite(number)) {
     return '--';
   }
   const rounded = Math.round(number * 10) / 10;
@@ -121,6 +124,8 @@ function workoutSection(session, index) {
     ? `${formatNumber(session.estimatedVolumeLoadKg, ' kg')} volume`
     : '--';
   const repStats = session.repStats ?? {};
+  const unit = getExerciseMetadata(session.exerciseId).measurementType === 'hold' ? 'sec' : 'reps';
+  const score = [session.avgFormScore, session.feedback?.overallRating].find(isScored);
 
   return `
     <section class="workout">
@@ -130,16 +135,16 @@ function workoutSection(session, index) {
           <h3>${escapeHtml(session.exerciseName)}</h3>
           <p class="muted">${escapeHtml(session.difficulty)} &middot; ${formatTime(session.startedAt)} to ${formatTime(session.endedAt)}</p>
         </div>
-        <div class="score">${escapeHtml(formatNumber(session.avgFormScore ?? session.feedback?.overallRating, '/100'))}</div>
+        <div class="score">${score === undefined ? 'Not scored' : escapeHtml(formatNumber(score, '/100'))}</div>
       </div>
 
       <div class="stats-grid small">
-        ${statCard('Target', `${session.targetSets ?? 1} x ${session.targetReps ?? 1}`)}
-        ${statCard('Completed', session.totalReps ?? 0)}
+        ${statCard('Target', `${session.targetSets ?? 1} x ${session.targetReps ?? 1} ${unit}`)}
+        ${statCard('Completed', `${session.totalReps ?? 0} ${unit}`)}
         ${statCard('Duration', formatDuration(session.durationSeconds))}
         ${statCard('Weight', loadText)}
         ${statCard('Volume load', volumeText)}
-        ${statCard('Rep ROM', formatNumber(repStats.avgRangeOfMotion, ' deg'))}
+        ${statCard('Range of motion', formatNumber(repStats.avgRangeOfMotion, ' deg'))}
       </div>
 
       ${feedbackBlock(session.feedback)}

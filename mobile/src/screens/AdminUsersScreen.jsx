@@ -7,6 +7,7 @@ import { Card } from '@/src/components/Card';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { changeUserRole, deleteUser, getPlatformStats, listAllUsers } from '@/src/services/api/admin';
+import { listChatReports, moderateReport } from '@/src/services/api/chat';
 import { formatDate } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
@@ -32,6 +33,9 @@ export function AdminUsersScreen() {
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState(null);
 
+    const [reports, setReports] = useState(null);
+    const [reviewing, setReviewing] = useState(false);
+
     const roleColors = {
         client: colors.brandAlt,
         trainer: colors.success,
@@ -49,6 +53,35 @@ export function AdminUsersScreen() {
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    const loadReports = async () => {
+        setReviewing(true);
+        try {
+            const rows = await withAuthRetry(listChatReports);
+            setReports(rows.filter((row) => row.status === 'pending'));
+        } catch (err) {
+            showMessage('Could not load chat reports', err.message);
+        } finally {
+            setReviewing(false);
+        }
+    };
+
+    const review = (report, action, label) => confirmAction(
+        `${label}?`,
+        action === 'ban' ? 'This removes the message and disables chat for its sender.' : report.body,
+        label,
+        async () => {
+            setReviewing(true);
+            try {
+                await withAuthRetry(() => moderateReport(report.id, action));
+                setReports((rows) => rows.filter((row) => row.id !== report.id));
+                await loadReports();
+            } catch (err) {
+                showMessage('Could not review report', err.message);
+                setReviewing(false);
+            }
+        },
+    );
 
     const refresh = useCallback(async () => {
         setIsLoading(true);
@@ -183,6 +216,29 @@ export function AdminUsersScreen() {
           </Card>
         ) : (
           <FlatList
+            ListHeaderComponent={
+              <View style={{ gap: 10 }}>
+                <PrimaryButton
+                  title={reports ? 'Refresh chat reports' : 'Review chat reports'}
+                  variant="secondary" busy={reviewing} onPress={loadReports}
+                />
+                {reports && <PrimaryButton title="Hide reports" variant="ghost" disabled={reviewing} onPress={() => setReports(null)} />}
+                {reports?.length === 0 && <Text style={{ color: colors.textSecondary }}>No pending reports.</Text>}
+                {reports?.map((report) => (
+                  <Card key={report.id} style={{ gap: 8 }}>
+                    <Text style={{ color: colors.textSecondary }}>
+                      {formatDate(report.createdAt)} · From {users.find((u) => u.id === report.senderId)?.email || report.senderId}
+                    </Text>
+                    <Text style={{ color: colors.textPrimary }}>{report.body}</Text>
+                    <Text style={{ color: colors.textPrimary }}>Reason — {report.reason}</Text>
+                    {[['dismiss', 'Dismiss report'], ['remove', 'Remove message'], ['ban', 'Ban sender from chat']].map(([action, label]) => (
+                      <PrimaryButton key={action} title={label} variant={action === 'ban' ? 'danger' : 'secondary'}
+                        disabled={reviewing} onPress={() => review(report, action, label)} />
+                    ))}
+                  </Card>
+                ))}
+              </View>
+            }
             data={visibleUsers}
             keyExtractor={(item) => item.id}
             refreshControl={<RefreshControl refreshing={isLoading} onRefresh={refresh} tintColor={colors.brandAlt} />}

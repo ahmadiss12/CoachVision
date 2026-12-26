@@ -42,12 +42,16 @@ export async function endClientLink(clientId) {
 
 // --- Client side ---
 
-export async function acceptInvite(token) {
+export async function acceptInvite(token, sharingAccepted) {
   return apiRequest('/invites/accept', {
     method: 'POST',
     auth: true,
-    body: { token },
+    body: { token, sharingAccepted },
   });
+}
+
+export async function unlinkTrainer(trainerId) {
+  return apiRequest(`/me/trainers/${trainerId}`, { auth: true, method: 'DELETE' });
 }
 
 export async function listMyTrainers() {

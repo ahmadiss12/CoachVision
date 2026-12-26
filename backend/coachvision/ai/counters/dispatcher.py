@@ -223,7 +223,11 @@ class ExerciseDispatcher:
         if self._counter is None:
             raise RuntimeError("No exercise set. Call set_exercise() first.")
         
-        return self._counter.update(landmarks, confidence)
+        count, state, angle = self._counter.update(landmarks, confidence)
+        if state.name == "IDLE" and getattr(self._counter, "_form_warnings", None):
+            # Not in position yet: show how to start instead of correcting the form.
+            self._counter._form_warnings = []
+        return count, state, angle
     
     def reset(self) -> None:
         """Reset the current exercise counter."""
@@ -236,6 +240,11 @@ class ExerciseDispatcher:
             return self._counter.get_feedback()
         return None
     
+    def get_form_warning(self) -> Optional[str]:
+        """Get the form correction for this frame, or None when the form is right."""
+        warnings = getattr(self._counter, "_form_warnings", None)
+        return warnings[0] if warnings else None
+
     def get_progress(self) -> float:
         """Get progress of current rep/hold (0.0 to 1.0)."""
         if self._counter:
@@ -261,7 +270,8 @@ class ExerciseDispatcher:
                 total_hold = float(self._counter.get_total_hold_time())
             if hasattr(self._counter, "_best_hold_duration"):
                 best_hold = float(getattr(self._counter, "_best_hold_duration", 0.0))
-            live_seconds = max(current_hold, best_hold)
+            # The total is also what gets saved, and it keeps moving after a short break.
+            live_seconds = max(current_hold, total_hold)
             return {
                 "type": "hold",
                 "label": "SEC",

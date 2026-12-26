@@ -16,6 +16,9 @@ from ..db.models import SessionFeedback
 
 FEEDBACK_VERSION = "feedback_rule_v1"
 
+# Only these counters rate each rep; the others count reps or seconds.
+FORM_SCORED_EXERCISES = frozenset({"squat", "pushup", "lunge", "deadlift"})
+
 _SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1}
 
 _ISSUE_META: dict[str, dict[str, str]] = {
@@ -60,12 +63,6 @@ _ISSUE_META: dict[str, dict[str, str]] = {
         "severity": "medium",
         "why": "The bottom position changed noticeably between reps.",
         "fix": "Pick one depth target and try to hit the same bottom position each rep.",
-    },
-    "squat_incomplete_stand": {
-        "label": "Incomplete standing position",
-        "severity": "medium",
-        "why": "Some reps did not clearly return to a tall standing position.",
-        "fix": "Finish each rep by standing tall before starting the next descent.",
     },
 }
 
@@ -144,10 +141,6 @@ def _add_rep_metric_issues(exercise_id: str, rep: dict[str, Any], add_issue) -> 
     duration = _duration_seconds(rep)
     if duration is not None and duration < 0.75:
         add_issue("squat_rushed_rep")
-
-    max_angle = _safe_float(rep.get("max_angle"))
-    if max_angle is not None and max_angle < 160:
-        add_issue("squat_incomplete_stand")
 
 
 def export_data_from_rep_events(
@@ -348,7 +341,15 @@ def build_session_feedback_row(
         "source": export_source,
     }
 
-    summary_text = _compose_summary(total_reps, rating, counts, sorted_codes, labels, measurement_type)
+    summary_text = _compose_summary(
+        total_reps,
+        rating,
+        counts,
+        sorted_codes,
+        labels,
+        measurement_type,
+        has_form_score=exercise_id in FORM_SCORED_EXERCISES,
+    )
 
     return SessionFeedback(
         id=uuid4(),
@@ -376,15 +377,17 @@ def _compose_summary(
     sorted_codes: list[str],
     labels: dict[str, str],
     measurement_type: str = "reps",
+    has_form_score: bool = True,
 ) -> str:
     is_hold = measurement_type == "hold"
-    unit = "second(s)" if is_hold else "rep(s)"
     if total_reps <= 0:
         if is_hold:
             return "No hold time was recorded for this session."
         return "No reps were recorded for this session."
+    done = f"{total_reps} {'second' if is_hold else 'rep'}{'' if total_reps == 1 else 's'}"
     if not counts:
-        done = f"{total_reps} {'second' if is_hold else 'rep'}{'' if total_reps == 1 else 's'}"
+        if rating <= 0 and not has_form_score:
+            return f"{done} recorded. This exercise is counted but doesn't get a form score yet."
         if rating <= 0:
             # Nothing could be scored (camera lost the body): don't praise an unscored set.
             return (
@@ -399,8 +402,8 @@ def _compose_summary(
     top = sorted_codes[0]
     label = labels.get(top, _meta_for_code(top)["label"])[:100]
     parts = [
-        f"Completed {total_reps} {unit}; overall score around {rating}/100.",
-        f"Main focus: {label.lower()} ({counts[top]} instance(s)).",
-        "See action items for cues to improve next time.",
+        f"Completed {done}; overall score around {rating}/100." if rating > 0 else f"Completed {done}.",
+        f"Main focus: {label.lower()} ({'once' if counts[top] == 1 else f'{counts[top]} times'}).",
+        "See the cues below to improve next time.",
     ]
     return " ".join(parts)

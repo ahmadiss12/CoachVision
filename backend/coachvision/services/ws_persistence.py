@@ -89,7 +89,7 @@ def _insert_rep_events_for_session(
         )
 
 
-def _duration_seconds(started_at: datetime, now: datetime) -> int:
+def workout_duration_seconds(started_at: datetime, now: datetime) -> int:
     # SQLite returns naive timestamps when reloading our UTC session rows.
     if started_at.tzinfo is None:
         started_at = started_at.replace(tzinfo=timezone.utc)
@@ -113,7 +113,7 @@ def finalize_completed_workout(
     workout.ended_at = now
     workout.total_reps = total_reps
     if workout.started_at:
-        workout.duration_seconds = _duration_seconds(workout.started_at, now)
+        workout.duration_seconds = workout_duration_seconds(workout.started_at, now)
 
     good = inner.get("good_reps")
     if total_reps > 0 and good is not None:
@@ -146,7 +146,7 @@ def abort_active_workout(db: DbSession, workout_id: UUID | None) -> None:
     workout.status = "aborted"
     workout.ended_at = now
     if workout.started_at:
-        workout.duration_seconds = _duration_seconds(workout.started_at, now)
+        workout.duration_seconds = workout_duration_seconds(workout.started_at, now)
     workout.updated_at = now
     db.add(workout)
     db.commit()
@@ -163,10 +163,13 @@ def load_or_create_workout_for_ws_start(
     target_reps: int,
     external_load_kg: float | None = None,
     body_weight_kg: float | None = None,
+    from_zero: bool = True,
 ) -> tuple[UUID | None, str | None]:
     """
     Return just the workout ID. Refreshing the row after commit starts
     another transaction and pins a connection for the entire live stream.
+
+    `from_zero` means the reps start at 0, so the duration does too.
     """
     exercise_id = normalize_exercise_id(exercise_name)
     now = datetime.now(timezone.utc)
@@ -183,7 +186,7 @@ def load_or_create_workout_for_ws_start(
         if row.exercise_id != exercise_id:
             return None, "EXERCISE_MISMATCH"
         row.status = "active"
-        if not row.started_at:
+        if from_zero or not row.started_at:
             row.started_at = now
         if external_load_kg is not None:
             row.external_load_kg = external_load_kg

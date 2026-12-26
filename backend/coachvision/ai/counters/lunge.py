@@ -64,8 +64,8 @@ class LungeConfig(RepCounterConfig):
     rear_knee_target: float = LUNGE_REAR_KNEE_TARGET_DEG
     rear_knee_tolerance: float = LUNGE_REAR_KNEE_TOLERANCE_DEG
     
-    # Alternating legs
-    require_alternating: bool = True    # Require legs to alternate
+    # Alternating legs. Off by default: a set on one leg is a normal way to lunge.
+    require_alternating: bool = False   # Require legs to alternate
     same_leg_timeout: float = 2.0       # Max seconds before forcing leg change
     
     def __post_init__(self):
@@ -158,8 +158,8 @@ class LungeCounter(ExerciseCounter):
         """
         Identify which leg is leading based on foot position.
         
-        The leading leg is the one with its foot further forward (smaller y-coordinate
-        since origin is top-left in image coordinates).
+        The leading leg is the one with its foot closer to the camera, which is lower
+        in the picture (larger y-coordinate since the origin is top-left).
         
         Args:
             landmarks: Dictionary of landmark coordinates
@@ -174,11 +174,10 @@ class LungeCounter(ExerciseCounter):
             if left_foot is None or right_foot is None:
                 return LeadingLeg.UNKNOWN
             
-            # In image coordinates, smaller y = higher in frame = forward relative to camera
-            # Assuming user is facing the camera, forward foot will have smaller y
-            if left_foot[1] < right_foot[1] - 0.05:  # Left foot is significantly forward
+            # Assuming user is facing the camera; side-on both feet are level (UNKNOWN)
+            if left_foot[1] > right_foot[1] + 0.05:  # Left foot is significantly forward
                 return LeadingLeg.LEFT
-            elif right_foot[1] < left_foot[1] - 0.05:  # Right foot is significantly forward
+            elif right_foot[1] > left_foot[1] + 0.05:  # Right foot is significantly forward
                 return LeadingLeg.RIGHT
             else:
                 return LeadingLeg.UNKNOWN
@@ -213,7 +212,8 @@ class LungeCounter(ExerciseCounter):
         if current_leg == self.last_leg:
             # Check timeout
             if timestamp - self.last_leg_time > self.config.same_leg_timeout:
-                self._form_warnings.append(f"Switch to your {self.last_leg.value.lower()} leg")
+                other_leg = "right" if self.last_leg == LeadingLeg.LEFT else "left"
+                self._form_warnings.append(f"Switch to your {other_leg} leg")
                 return False
             return True
         
@@ -222,13 +222,15 @@ class LungeCounter(ExerciseCounter):
         self.last_leg_time = timestamp
         return True
     
-    def _check_knee_travel(self, knee_pos: Tuple[float, float], ankle_pos: Tuple[float, float]) -> bool:
+    def _check_knee_travel(self, knee_pos: Tuple[float, float], ankle_pos: Tuple[float, float],
+                           rear_ankle_pos: Tuple[float, float]) -> bool:
         """
         Check if knee travels too far forward past the ankle.
         
         Args:
             knee_pos: Current knee position
             ankle_pos: Current ankle position of front foot
+            rear_ankle_pos: Current ankle position of rear foot (shows which way is forward)
             
         Returns:
             True if knee travel is acceptable, False otherwise
@@ -241,8 +243,9 @@ class LungeCounter(ExerciseCounter):
             # Calculate how far knee has moved forward relative to foot
             # In normalized coordinates, we want knee x to be behind or over foot x
             # For forward lunge, knee should not extend past toes
-            if knee_pos[0] > ankle_pos[0] + self.config.knee_travel_threshold:
-                travel = knee_pos[0] - ankle_pos[0]
+            facing = 1 if ankle_pos[0] >= rear_ankle_pos[0] else -1
+            travel = (knee_pos[0] - ankle_pos[0]) * facing
+            if travel > self.config.knee_travel_threshold:
                 self._max_knee_travel = max(self._max_knee_travel, travel)
                 
                 if travel > self.config.knee_travel_threshold * 2:
@@ -321,21 +324,25 @@ class LungeCounter(ExerciseCounter):
             front_knee_angle = calculate_angle(left_hip, left_knee, left_ankle)
             rear_knee_angle = calculate_angle(right_hip, right_knee, right_ankle)
             front_knee_pos = left_knee
-            front_ankle_pos = left_ankle
+            front_ankle_pos, rear_ankle_pos = left_ankle, right_ankle
         elif current_leg == LeadingLeg.RIGHT:
             # Right leg is front
             front_knee_angle = calculate_angle(right_hip, right_knee, right_ankle)
             rear_knee_angle = calculate_angle(left_hip, left_knee, left_ankle)
             front_knee_pos = right_knee
-            front_ankle_pos = right_ankle
+            front_ankle_pos, rear_ankle_pos = right_ankle, left_ankle
         else:
             # Can't determine leading leg - use minimum angle as fallback
             left_angle = calculate_angle(left_hip, left_knee, left_ankle)
             right_angle = calculate_angle(right_hip, right_knee, right_ankle)
             front_knee_angle = min(left_angle, right_angle)
             rear_knee_angle = max(left_angle, right_angle)
-            front_knee_pos = left_knee if left_angle < right_angle else right_knee
-            front_ankle_pos = left_ankle if left_angle < right_angle else right_ankle
+            if left_angle < right_angle:
+                front_knee_pos = left_knee
+                front_ankle_pos, rear_ankle_pos = left_ankle, right_ankle
+            else:
+                front_knee_pos = right_knee
+                front_ankle_pos, rear_ankle_pos = right_ankle, left_ankle
         
         # Smooth angles with simple moving average
         self._front_knee_buffer.append(front_knee_angle)
@@ -360,10 +367,11 @@ class LungeCounter(ExerciseCounter):
         
         # Check knee travel (if in descending or down state)
         if self.state in [LungeState.DESCENDING, LungeState.DOWN]:
-            self._check_knee_travel(front_knee_pos, front_ankle_pos)
+            self._check_knee_travel(front_knee_pos, front_ankle_pos, rear_ankle_pos)
         
-        # Check rear knee position
-        self._check_rear_knee(smoothed_rear)
+        # Check rear knee position (only the bottom of the lunge can be judged)
+        if self.state == LungeState.DOWN and smoothed_front <= self.config.flexion_threshold:
+            self._check_rear_knee(smoothed_rear)
         
         # Update FSM state
         self._update_state(smoothed_front, current_leg, timestamp)
@@ -415,7 +423,9 @@ class LungeCounter(ExerciseCounter):
                 self._reset_rep_tracking()
             
             # Check if leading leg changed mid-rep
-            if leading_leg != LeadingLeg.UNKNOWN and leading_leg != self.leading_leg:
+            if self.leading_leg == LeadingLeg.UNKNOWN:
+                self.leading_leg = leading_leg  # Only clear once the feet are apart
+            elif leading_leg not in (LeadingLeg.UNKNOWN, self.leading_leg):
                 self._form_warnings.append("Keep same leg forward during the rep")
         
         elif self.state == LungeState.DOWN:
@@ -568,8 +578,7 @@ class LungeCounter(ExerciseCounter):
         
         # Feedback for UP state
         if self.state == LungeState.UP:
-            leg = self.leading_leg.value.lower() if self.leading_leg != LeadingLeg.UNKNOWN else "front"
-            return f"Lower into {leg} leg lunge"
+            return "Ready - step out and lower into your lunge"
         
         # Feedback for DESCENDING
         if self.state == LungeState.DESCENDING:

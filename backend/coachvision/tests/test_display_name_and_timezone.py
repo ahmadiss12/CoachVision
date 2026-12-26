@@ -30,7 +30,9 @@ client = TestClient(app)
 def _register(display_name="Lina Haddad"):
     return client.post(
         "/v1/auth/register",
-        json={"email": f"n-{uuid4().hex[:8]}@example.com", "password": "secret123", "display_name": display_name},
+        json={
+            "age": 18, "privacy_accepted": True, "terms_accepted": True,
+            "email": f"n-{uuid4().hex[:8]}@example.com", "password": "secret123", "display_name": display_name},
     )
 
 

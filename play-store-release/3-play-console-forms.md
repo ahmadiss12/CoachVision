@@ -31,13 +31,13 @@ will write to it.
 | Privacy policy | https://web-ahmadiss12s-projects.vercel.app/privacy |
 | App access | **All or some functionality is restricted.** Give a reviewer login (see below). |
 | Ads | **No**, the app has no ads. |
-| Content rating | Fill in the questionnaire: category "Utility, Productivity, Communication or Other". Answer **No** to violence, sexual content, gambling and drugs. Answer **Yes** to "users can talk to each other" (coach chat). The usual result is Everyone / PEGI 3. |
-| Target audience | **18 and over** (or 13+). Don't pick under 13: the privacy policy says the app is not for children. |
+| Content rating | Disclose coach chat, user-generated content, reporting and blocking. Use the actual questionnaire result. |
+| Target audience | Select intended age groups from 13 upwards. Verify local teen requirements and exclude under-13s. |
 | News app | No |
-| Data safety | Copy the table in `store-assets/store-listing.md`. Account deletion URL: https://web-ahmadiss12s-projects.vercel.app/delete-account |
+| Data safety | Validate the [draft labels](store-assets/store-listing.md) with the [submission checklist](submission-checklist.md). Account deletion URL: https://web-ahmadiss12s-projects.vercel.app/delete-account |
 | Government app | No |
 | Financial features | None |
-| Health apps | Tick **Activity and fitness** only. Not a medical device. |
+| Health apps | Declare activity and fitness. Review weight management, sleep and stress options against actual features. Include the medical disclaimer. |
 | Advertising ID | **No**, the app doesn't use it. |
 
 ## Reviewer account (App access)
@@ -55,9 +55,9 @@ In App access, add:
 - Password: the password
 - Instructions:
   "Sign in with the details above. To try a workout, open Workout, pick
-  Squat, press Start live session, and stand with your whole body in
-  the camera view. The camera video stays on the phone and is never
-  uploaded."
+  Squat, accept camera processing and camera permission, then stand with your whole body in
+  the camera view. The app sends numeric pose data for scoring. Workout
+  video stays on the phone. You can skip measurements, goals and readiness."
 
 Don't change this password while the app is in review. Use the same account
 for the store screenshots, so they show real-looking data and not your name.

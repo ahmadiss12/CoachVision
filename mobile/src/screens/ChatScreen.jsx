@@ -12,8 +12,10 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { PrimaryButton } from '@/src/components/PrimaryButton';
+import { confirmAction, showMessage } from '@/src/services/dialogs';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
-import { buildChatSocketUrl, getMessages, sendMessage } from '@/src/services/api/chat';
+import { openChatSocket, getMessages, reportMessage, sendMessage, setBlocked } from '@/src/services/api/chat';
 import { formatDate, formatTime, toDate } from '@/src/services/format';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
@@ -55,13 +57,55 @@ export function ChatScreen() {
     const [messages, setMessages] = useState([]);
     const [draft, setDraft] = useState('');
     const [isSending, setIsSending] = useState(false);
+    const [report, setReport] = useState(null);
+    const [reason, setReason] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [blocked, setIsBlocked] = useState(false);
+    const [unavailable, setUnavailable] = useState(false);
+
+    const toggleBlock = () => confirmAction(
+        `${blocked ? 'Unblock' : 'Block'} ${partnerName || 'this user'}?`,
+        blocked ? 'A new invite is required to reconnect.' :
+            'This ends coaching and stops messages and new links. You can still report received messages here until you leave.',
+        blocked ? 'Unblock' : 'Block',
+        async () => {
+            setBusy(true);
+            try {
+                await setBlocked(partnerId, !blocked);
+                setIsBlocked(!blocked);
+                setUnavailable(true);
+                setDraft('');
+            } catch (err) {
+                showMessage('Could not update block', err.message);
+            } finally {
+                setBusy(false);
+            }
+        },
+    );
+
+    const submitReport = async () => {
+        if (!report || !reason.trim() || busy) return;
+        setBusy(true);
+        try {
+            await reportMessage(partnerId, report.id, reason.trim());
+            setReport(null);
+            setReason('');
+            showMessage('Report sent', 'A moderator can now review this message.');
+        } catch (err) {
+            showMessage('Could not report message', err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
     const socketRef = useRef(null);
 
     const load = useCallback(async () => {
-        if (!partnerId) return;
+        if (!partnerId || unavailable) return;
         try {
             setMessages(await getMessages(partnerId));
         } catch (err) {
+            if (err?.status === 404 || err?.status === 403) setUnavailable(true);
             if (err?.status === 401 && (await ensureFreshAccessToken())) {
                 try {
                     setMessages(await getMessages(partnerId));
@@ -71,7 +115,7 @@ export function ChatScreen() {
             }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [partnerId]);
+    }, [partnerId, unavailable]);
 
     useEffect(() => {
         load();
@@ -79,10 +123,10 @@ export function ChatScreen() {
 
     // Live delivery over WebSocket, with a slow poll as a safety net.
     useEffect(() => {
-        if (!partnerId || !authTokens?.accessToken) return undefined;
+        if (unavailable || !partnerId || !authTokens?.accessToken) return undefined;
         let socket;
         try {
-            socket = new WebSocket(buildChatSocketUrl(authTokens.accessToken));
+            socket = openChatSocket(authTokens.accessToken);
             socketRef.current = socket;
             socket.onmessage = (event) => {
                 try {
@@ -108,18 +152,18 @@ export function ChatScreen() {
             if (socket) socket.close();
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [partnerId, authTokens?.accessToken]);
+    }, [partnerId, authTokens?.accessToken, unavailable]);
 
     const submit = async () => {
         const body = draft.trim();
-        if (!body || isSending) return;
+        if (!body || isSending || busy || unavailable) return;
         setIsSending(true);
         try {
             const sent = await sendMessage(partnerId, body);
             setDraft('');
             setMessages((prev) => (prev.some((m) => m.id === sent.id) ? prev : [...prev, sent]));
-        } catch {
-            // keep draft so the user can retry
+        } catch (err) {
+            showMessage('Message not sent', err.message);
         } finally {
             setIsSending(false);
         }
@@ -127,7 +171,7 @@ export function ChatScreen() {
 
     const myId = authUser?.id;
     const onBrandAlt = colors.onBrandAlt ?? '#04222B';
-    const canSend = Boolean(draft.trim()) && !isSending;
+    const canSend = Boolean(draft.trim()) && !isSending && !busy;
 
     return (<SafeAreaView role="main" style={[styles.safe, { backgroundColor: colors.background }]} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView
@@ -140,8 +184,11 @@ export function ChatScreen() {
             showBack
             icon="chatbubbles-outline"
             title={partnerName || 'Chat'}
-            subtitle={`Only you and ${partnerName || 'the other person'} can see these messages.`}
+            subtitle={blocked ? 'User blocked. Coaching has ended.' : unavailable ? 'This chat is unavailable.' : 'Reported messages are shared with moderators.'}
           />
+          {(!unavailable || blocked) && !report && (
+            <PrimaryButton title={blocked ? 'Unblock user' : 'Block user'} variant="ghost" disabled={busy || isSending} onPress={toggleBlock} />
+          )}
           <FlatList
             data={withDaySeparators(messages)}
             inverted
@@ -173,41 +220,65 @@ export function ChatScreen() {
                       <Text style={[styles.bubbleTime, { color: mine ? onBrandAlt : colors.textSecondary }]}>
                         {formatTime(item.createdAt)}
                       </Text>
+                      {item.senderId === partnerId && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Report message: ${item.body}`}
+                          disabled={busy || !!report || isSending}
+                          style={{ minHeight: 44, justifyContent: 'center' }}
+                          onPress={() => setReport(item)}
+                        >
+                          <Text style={{ color: colors.brandAlt }}>Report</Text>
+                        </Pressable>
+                      )}
                     </View>
                   </View>
                 );
             }}
             ListEmptyComponent={
               <Text style={[styles.empty, { color: colors.textSecondary }]}>
-                Say hello — this is the start of your conversation.
+                {unavailable ? 'Messaging is unavailable.' : 'Say hello — this is the start of your conversation.'}
               </Text>
             }
           />
-          <View style={[styles.inputRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <TextInput
-              style={[styles.input, { color: colors.textPrimary }]}
-              value={draft}
-              onChangeText={setDraft}
-              placeholder="Write a message…"
-              placeholderTextColor={colors.textSecondary}
-              multiline
-              maxLength={2000}
-              accessibilityLabel={`Message to ${partnerName || 'your chat partner'}`}
-            />
-            <Pressable
-              onPress={submit}
-              disabled={!canSend}
-              accessibilityRole="button"
-              accessibilityLabel="Send message"
-              accessibilityState={{ disabled: !canSend }}
-              style={[
-                styles.sendButton,
-                { backgroundColor: canSend ? colors.brandAlt : colors.surfaceAlt },
-              ]}
-            >
-              <Ionicons name="send" size={20} color={canSend ? onBrandAlt : colors.textSecondary} />
-            </Pressable>
-          </View>
+          {report ? (
+            <View style={{ gap: 8 }}>
+              <Text numberOfLines={2} style={{ color: colors.textPrimary }}>Report to moderators — {report.body}</Text>
+              <TextInput
+                autoFocus accessibilityLabel="Reason for reporting" placeholder="Why are you reporting this message?"
+                placeholderTextColor={colors.textSecondary} style={{ color: colors.textPrimary, padding: 12 }}
+                value={reason} onChangeText={setReason} maxLength={500} editable={!busy}
+              />
+              <PrimaryButton title="Send report" disabled={!reason.trim()} busy={busy} onPress={submitReport} />
+              <PrimaryButton title="Cancel" variant="ghost" disabled={busy} onPress={() => { setReport(null); setReason(''); }} />
+            </View>
+          ) : !unavailable && (
+            <View style={[styles.inputRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <TextInput
+                style={[styles.input, { color: colors.textPrimary }]}
+                value={draft}
+                onChangeText={setDraft}
+                placeholder="Write a message…"
+                placeholderTextColor={colors.textSecondary}
+                multiline
+                maxLength={2000}
+                accessibilityLabel={`Message to ${partnerName || 'your chat partner'}`}
+              />
+              <Pressable
+                onPress={submit}
+                disabled={!canSend}
+                accessibilityRole="button"
+                accessibilityLabel="Send message"
+                accessibilityState={{ disabled: !canSend }}
+                style={[
+                  styles.sendButton,
+                  { backgroundColor: canSend ? colors.brandAlt : colors.surfaceAlt },
+                ]}
+              >
+                <Ionicons name="send" size={20} color={canSend ? onBrandAlt : colors.textSecondary} />
+              </Pressable>
+            </View>
+          )}
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>);

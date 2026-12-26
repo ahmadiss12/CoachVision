@@ -8,12 +8,15 @@ function normalizeTokenPair(payload) {
   };
 }
 
-export async function registerUser({ email, password, displayName, role = 'client' }) {
+export async function registerUser({ email, password, displayName, role = 'client', age, privacyAccepted, termsAccepted }) {
   const payload = await apiRequest('/auth/register', {
     method: 'POST',
     body: {
       email,
       password,
+      age,
+      privacy_accepted: privacyAccepted,
+      terms_accepted: termsAccepted,
       display_name: displayName,
       role,
     },

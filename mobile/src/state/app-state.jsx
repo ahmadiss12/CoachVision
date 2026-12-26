@@ -62,19 +62,19 @@ const defaultWorkoutPreferences = {
     difficulty: 'beginner',
 };
 function computeAgeFromDob(dateOfBirth) {
-    if (!dateOfBirth)
-        return 18;
-    const dob = new Date(dateOfBirth);
-    if (Number.isNaN(dob.getTime()))
-        return 18;
+    if (!dateOfBirth) return null;
+    const [year, month, day] = dateOfBirth.split('-').map(Number);
+    if (!year || !month || !day) return null;
     const today = new Date();
-    let age = today.getFullYear() - dob.getFullYear();
-    const monthDiff = today.getMonth() - dob.getMonth();
-    const hasBirthdayPassed = monthDiff > 0 || (monthDiff === 0 && today.getDate() >= dob.getDate());
-    if (!hasBirthdayPassed)
-        age -= 1;
-    return Math.max(1, age);
+    const beforeBirthday = today.getMonth() + 1 < month ||
+        (today.getMonth() + 1 === month && today.getDate() < day);
+    return today.getFullYear() - year - Number(beforeBirthday);
 }
+
+function calculateBmi(heightCm, weightKg) {
+    return heightCm && weightKg ? Number((weightKg / ((heightCm / 100) ** 2)).toFixed(1)) : null;
+}
+
 const AppStateContext = createContext(null);
 // Live metrics arrive ~15x/second. Routing them through AppStateContext would
 // re-render every screen mounted under the provider on every frame, so they
@@ -128,24 +128,19 @@ function normalizeBodyMetricEntry(item) {
     return {
         id: String(item.id ?? `${item.date ?? item.entry_date}-${Date.now()}`),
         date: item.date ?? item.entry_date ?? new Date().toISOString().slice(0, 10),
-        weightKg: Number(item.weightKg ?? item.weight_kg ?? 0),
-        bodyFatPercent: Number(item.bodyFatPercent ?? item.body_fat_percent ?? 0),
+        weightKg: item.weightKg ?? item.weight_kg ?? null,
+        bodyFatPercent: item.bodyFatPercent ?? item.body_fat_percent ?? null,
     };
 }
 
 // Goals saved on the account (null when the person has not set any yet).
 function goalsFromUser(user) {
-    const weekly = Number(user?.weekly_workout_target);
-    if (!Number.isFinite(weekly) || weekly <= 0) {
-        return null;
-    }
-    const targetWeight = Number(user.target_weight_kg);
-    const targetBodyFat = Number(user.target_body_fat_percent);
-    // The app always saves all three together; anything partial is treated as not set.
-    if (!(targetWeight > 0) || !(targetBodyFat > 0)) {
-        return null;
-    }
-    return { targetWeightKg: targetWeight, targetBodyFatPercent: targetBodyFat, weeklyWorkoutTarget: weekly };
+    const values = {
+        targetWeightKg: user?.target_weight_kg ?? null,
+        targetBodyFatPercent: user?.target_body_fat_percent ?? null,
+        weeklyWorkoutTarget: user?.weekly_workout_target ?? null,
+    };
+    return Object.values(values).some(value => value != null) ? values : null;
 }
 
 function emailPrefix(user) {
@@ -190,7 +185,6 @@ export function AppStateProvider({ children }) {
     const [latestError, setLatestError] = useState(null);
     const [currentSession, setCurrentSession] = useState(null);
     const [latestSummary, setLatestSummary] = useState(null);
-    const [latestFeedback, setLatestFeedback] = useState(null);
     const [latestFatiguePrediction, setLatestFatiguePrediction] = useState(null);
     const [fatigueHistory, setFatigueHistory] = useState([]);
     const [availableExercises, setAvailableExercises] = useState([]);
@@ -231,7 +225,6 @@ export function AppStateProvider({ children }) {
         setBodyMetrics([]);
         setCurrentSession(null);
         setLatestSummary(null);
-        setLatestFeedback(null);
         setLatestFatiguePrediction(null);
         setFatigueHistory([]);
         setHistory([]);
@@ -253,22 +246,13 @@ export function AppStateProvider({ children }) {
     };
 
     const hydrateProfileFromUser = (user) => {
-        if (!user?.date_of_birth || !user?.height_cm || !user?.weight_kg) {
-            return;
-        }
-        const safeDob = user.date_of_birth;
-        const safeHeightCm = Number(user.height_cm);
-        const safeWeightKg = Number(user.weight_kg);
-        const safeBodyFatPercent = Number(user.body_fat_percent ?? 0);
-        const heightM = safeHeightCm / 100;
-        const bmi = safeWeightKg / (heightM * heightM);
         setProfile({
-            dateOfBirth: safeDob,
-            age: computeAgeFromDob(safeDob),
-            heightCm: safeHeightCm,
-            weightKg: safeWeightKg,
-            bodyFatPercent: safeBodyFatPercent,
-            bmi: Number.isFinite(bmi) ? Number(bmi.toFixed(1)) : 0,
+            dateOfBirth: user.date_of_birth ?? null,
+            age: computeAgeFromDob(user.date_of_birth),
+            heightCm: user.height_cm ?? null,
+            weightKg: user.weight_kg ?? null,
+            bodyFatPercent: user.body_fat_percent ?? null,
+            bmi: calculateBmi(user.height_cm, user.weight_kg),
             avatarUri: user.avatar_url ?? undefined,
         });
     };
@@ -282,17 +266,12 @@ export function AppStateProvider({ children }) {
         ]);
         const accountGoals = goalsFromUser(user);
         const { unsynced, ...localGoals } = storedGoals ?? {};
-        const hasLocalGoals = Boolean(storedGoals?.weeklyWorkoutTarget);
-        if (hasLocalGoals && (unsynced || !accountGoals)) {
-            // Goals set before they were saved to the account, or a save that never arrived.
-            setGoals(localGoals);
+        if (unsynced) {
+            setGoals(Object.values(localGoals).some(value => value != null) ? localGoals : null);
             pushGoalsToAccount(key, localGoals);
-        }
-        else {
+        } else {
+            // A cleared account must not resurrect a previous device's cached goals.
             setGoals(accountGoals);
-            if (accountGoals) {
-                saveStoredGoals(key, accountGoals).catch(() => undefined);
-            }
         }
         setWorkoutPreferences({
             ...defaultWorkoutPreferences,
@@ -504,6 +483,9 @@ export function AppStateProvider({ children }) {
         try {
             const displayName = typedName || email.split('@')[0] || 'CoachVision User';
             const tokens = await registerUser({
+                age: input.age,
+                privacyAccepted: input.privacyAccepted,
+                termsAccepted: input.termsAccepted,
                 email,
                 password,
                 displayName,
@@ -609,49 +591,14 @@ export function AppStateProvider({ children }) {
         }
     };
 
-    const saveProfile = (payload) => {
-        const safeDob = payload.dateOfBirth || '2000-01-01';
-        const safeAge = computeAgeFromDob(safeDob);
-        const safeHeightCm = payload.heightCm > 0 ? payload.heightCm : 170;
-        const safeWeightKg = payload.weightKg > 0 ? payload.weightKg : 70;
-        const safeBodyFatPercent = payload.bodyFatPercent >= 0 ? payload.bodyFatPercent : 20;
-        const heightM = safeHeightCm / 100;
-        const bmi = safeWeightKg / (heightM * heightM);
-        const nextProfile = {
-            dateOfBirth: safeDob,
-            age: safeAge,
-            heightCm: safeHeightCm,
-            weightKg: safeWeightKg,
-            bodyFatPercent: safeBodyFatPercent,
-            bmi: Number.isFinite(bmi) ? Number(bmi.toFixed(1)) : 0,
-            avatarUri: payload.avatarUri ?? profile?.avatarUri,
-        };
-        setProfile(nextProfile);
-        if (authUser) {
-            updateCurrentUser({
-                date_of_birth: safeDob,
-                height_cm: safeHeightCm,
-                weight_kg: safeWeightKg,
-                body_fat_percent: safeBodyFatPercent,
-            }).catch(() => undefined);
-        }
-        setBodyMetrics((prev) => {
-            if (prev.length > 0)
-                return prev;
-            const initialMetric = {
-                id: `${Date.now()}`,
-                date: new Date().toISOString().slice(0, 10),
-                weightKg: safeWeightKg,
-                bodyFatPercent: safeBodyFatPercent,
-            };
-            requestCreateBodyMetricEntry({
-                date: initialMetric.date,
-                weightKg: safeWeightKg,
-                bodyFatPercent: safeBodyFatPercent,
-            }).catch(() => undefined);
-            return [initialMetric];
+    const saveProfile = async (payload) => {
+        const updated = await updateCurrentUser({
+            date_of_birth: payload.dateOfBirth,
+            height_cm: payload.heightCm,
+            weight_kg: payload.weightKg,
+            body_fat_percent: payload.bodyFatPercent,
         });
-        return nextProfile;
+        hydrateProfileFromUser(updated);
     };
     // Saves the photo (a small inline JPEG) on the account so it survives restarts and new phones.
     const updateProfileAvatar = async (avatarUri) => {
@@ -702,57 +649,33 @@ export function AppStateProvider({ children }) {
     };
     const saveGoals = (payload) => {
         const next = {
-            targetWeightKg: payload.targetWeightKg && payload.targetWeightKg > 0
-                ? payload.targetWeightKg
-                : profile?.weightKg ?? 68,
-            targetBodyFatPercent: payload.targetBodyFatPercent !== undefined && payload.targetBodyFatPercent >= 0
-                ? payload.targetBodyFatPercent
-                : profile?.bodyFatPercent ?? 18,
-            weeklyWorkoutTarget: payload.weeklyWorkoutTarget && payload.weeklyWorkoutTarget > 0 ? payload.weeklyWorkoutTarget : 4,
+            targetWeightKg: payload.targetWeightKg ?? null,
+            targetBodyFatPercent: payload.targetBodyFatPercent ?? null,
+            weeklyWorkoutTarget: payload.weeklyWorkoutTarget ?? null,
         };
-        setGoals(next);
+        setGoals(Object.values(next).some(value => value != null) ? next : null);
         pushGoalsToAccount(userKeyRef.current, next);
         return next;
     };
-    const addBodyMetricEntry = (payload) => {
-        const safeWeight = payload.weightKg > 0 ? payload.weightKg : profile?.weightKg ?? 70;
-        const safeBodyFat = payload.bodyFatPercent >= 0 ? payload.bodyFatPercent : profile?.bodyFatPercent ?? 20;
-        const date = payload.date || new Date().toISOString().slice(0, 10);
-        const tempId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        const optimisticEntry = {
-            id: tempId,
-            date,
-            weightKg: safeWeight,
-            bodyFatPercent: safeBodyFat,
-        };
-        setBodyMetrics((prev) => [
-            optimisticEntry,
-            ...prev,
-        ]);
-        setProfile((prev) => {
-            if (!prev)
-                return prev;
-            const heightM = prev.heightCm / 100;
-            const bmi = safeWeight / (heightM * heightM);
-            return {
-                ...prev,
-                weightKg: safeWeight,
-                bodyFatPercent: safeBodyFat,
-                bmi: Number.isFinite(bmi) ? Number(bmi.toFixed(1)) : prev.bmi,
-            };
-        });
-        requestCreateBodyMetricEntry({
-            date,
-            weightKg: safeWeight,
-            bodyFatPercent: safeBodyFat,
-        })
-            .then((saved) => {
-                const savedEntry = normalizeBodyMetricEntry(saved);
-                setBodyMetrics((prev) => prev.map((item) => (item.id === tempId ? savedEntry : item)));
-            })
-            .catch((error) => {
-                setLatestError(error?.message || 'Body entry saved locally but could not sync.');
-            });
+    /** Saves a check-in, then shows it. Returns what went wrong, or null once it is saved. */
+    const addBodyMetricEntry = async ({ date, weightKg, bodyFatPercent }) => {
+        const save = () => requestCreateBodyMetricEntry({ date, weightKg, bodyFatPercent });
+        let entry;
+        try {
+            entry = normalizeBodyMetricEntry(await save().catch(async (error) => {
+                if (error?.status !== 401 || !(await ensureFreshAccessToken())) throw error;
+                return save();
+            }));
+        } catch (error) {
+            return error?.message || "Couldn't save this check-in. Try again.";
+        }
+        // Newest day first, like the server's list. An older day doesn't change today's weight.
+        const isLatest = !bodyMetrics.some((item) => item.date > entry.date);
+        setBodyMetrics((prev) => [entry, ...prev].sort((a, b) => b.date.localeCompare(a.date)));
+        if (isLatest) {
+            setProfile((prev) => prev && { ...prev, weightKg, bodyFatPercent, bmi: calculateBmi(prev.heightCm, weightKg) });
+        }
+        return null;
     };
     const clearError = () => setLatestError(null);
     const toggleThemeMode = () => {
@@ -866,8 +789,9 @@ export function AppStateProvider({ children }) {
         }
         setIsBusy(true);
         try {
-            const externalLoadKg = Number(config.readinessContext?.externalLoadKg ?? 0);
-            const bodyWeightKg = Number(config.readinessContext?.bodyWeightKg ?? profile?.weightKg ?? 0);
+            setLatestFatiguePrediction(null);
+            const externalLoadKg = Number(config.externalLoadKg ?? 0);
+            const bodyWeightKg = config.readinessContext?.bodyWeightKg ?? null;
             const created = await createSession({
                 exerciseId: config.exerciseName,
                 difficulty: config.difficulty || 'beginner',
@@ -882,7 +806,7 @@ export function AppStateProvider({ children }) {
                 config,
                 sessionId: started.id,
                 startedAt: started.startedAt || new Date().toISOString(),
-                fatiguePrediction: config.fatiguePrediction ?? null,
+                fatiguePrediction: config.readinessContext ? config.fatiguePrediction ?? null : null,
             };
             updateMetrics(defaultMetrics);
             setCurrentSession(nextSession);
@@ -928,31 +852,11 @@ export function AppStateProvider({ children }) {
                     ?? endedSummary?.totalReps
                     ?? liveMetrics.count
                     ?? 0;
-            const fallbackScore = Math.min(100, Math.round((liveMetrics.confidence || 0) * 100));
             const ended = await endSession(currentSession.sessionId, {
                 totalReps: fallbackReps,
-                avgFormScore: fallbackScore,
-                externalLoadKg: currentSession.config.readinessContext?.externalLoadKg ?? 0,
-                bodyWeightKg: currentSession.config.readinessContext?.bodyWeightKg ?? profile?.weightKg ?? null,
+                externalLoadKg: currentSession.config.externalLoadKg ?? 0,
+                bodyWeightKg: currentSession.config.readinessContext?.bodyWeightKg ?? null,
             });
-            // The workout is saved now. Feedback and the next prediction are
-            // extras: fetch them together (one wait, not two on a slow
-            // connection), and never let them fail the save.
-            const [feedback, nextFatiguePrediction] = await Promise.all([
-                getSessionFeedback(currentSession.sessionId)
-                    .then((result) => {
-                        setLatestFeedback(result);
-                        return result;
-                    })
-                    .catch(() => null),
-                predictFatigue({
-                    exerciseId: currentSession.config.exerciseName,
-                    userContext: currentSession.config.readinessContext ?? {},
-                    recentWindowDays: 14,
-                    silent: true,
-                }).catch(() => null),
-            ]);
-
             const endedAt = ended.endedAt || new Date().toISOString();
             const startedAt = ended.startedAt || currentSession.startedAt;
             const startedMs = new Date(startedAt).getTime();
@@ -976,10 +880,6 @@ export function AppStateProvider({ children }) {
                     ?? ended.totalReps
                     ?? liveMetrics.count
                     ?? 0;
-            const score = feedback?.overallRating
-                ?? ended.avgFormScore
-                ?? counterSummary.detection_quality
-                ?? Math.min(100, Math.round((liveMetrics.confidence || 0) * 100));
             const summary = {
                 id: ended.id,
                 sessionId: ended.id,
@@ -993,13 +893,13 @@ export function AppStateProvider({ children }) {
                 difficulty: currentSession.config.difficulty,
                 targetSets: currentSession.config.targetSets ?? 1,
                 targetReps: currentSession.config.targetReps ?? 1,
-                externalLoadKg: ended.externalLoadKg ?? currentSession.config.readinessContext?.externalLoadKg ?? 0,
+                externalLoadKg: ended.externalLoadKg ?? currentSession.config.externalLoadKg ?? 0,
                 bodyWeightKg: ended.bodyWeightKg ?? currentSession.config.readinessContext?.bodyWeightKg ?? null,
                 reps,
-                score,
-                notes: feedback?.summaryText || liveMetrics.feedback,
-                feedback,
-                fatiguePrediction: nextFatiguePrediction ?? currentSession.fatiguePrediction ?? null,
+                score: ended.avgFormScore ?? 0,
+                notes: liveMetrics.feedback,
+                feedback: null,
+                fatiguePrediction: null,
             };
             setLatestSummary(summary);
             // A concurrent loadHistory() can land between endSession() above and
@@ -1008,6 +908,34 @@ export function AppStateProvider({ children }) {
             // the key.
             setHistory((prev) => [summary, ...prev.filter((item) => item.id !== summary.id)]);
             setCurrentSession(null);
+
+            // Show the saved workout immediately. Apply optional details only to this workout.
+            const userKey = userKeyRef.current;
+            const applyDetails = (details) => {
+                if (userKeyRef.current !== userKey) return;
+                setLatestSummary(previous => previous?.id === summary.id
+                    ? { ...previous, ...details }
+                    : previous);
+                setHistory(previous => previous.map(item => item.id === summary.id
+                    ? { ...item, ...details }
+                    : item));
+            };
+            void getSessionFeedback(summary.id).then(feedback => {
+                if (!feedback) return;
+                applyDetails({
+                    feedback,
+                    score: feedback.overallRating ?? summary.score,
+                    notes: feedback.summaryText || summary.notes,
+                });
+            }).catch(() => {});
+            if (currentSession.config.readinessContext) {
+                void predictFatigue({
+                    exerciseId: currentSession.config.exerciseName,
+                    userContext: currentSession.config.readinessContext,
+                    recentWindowDays: 14,
+                    silent: true,
+                }).then(fatiguePrediction => applyDetails({ fatiguePrediction })).catch(() => {});
+            }
             return summary;
         } catch (error) {
             setLatestError(error?.message || 'Unable to finish workout session.');
@@ -1018,7 +946,6 @@ export function AppStateProvider({ children }) {
     };
 
     const userRole = authUser?.role || 'client';
-    const isClientRole = userRole === 'client';
 
     const value = {
         isAuthenticated: Boolean(authUser),
@@ -1029,10 +956,7 @@ export function AppStateProvider({ children }) {
         isHydrating,
         startupError,
         retryStartup: () => setStartupAttempt((attempt) => attempt + 1),
-        // Body-profile onboarding only makes sense for clients who work out.
-        needsOnboarding: Boolean(authUser) && isClientRole && !profile,
         goals,
-        needsGoalsOnboarding: Boolean(authUser) && isClientRole && Boolean(profile) && !goals,
         themeMode,
         workoutPreferences,
         isBusy,
@@ -1042,7 +966,6 @@ export function AppStateProvider({ children }) {
         history,
         bodyMetrics,
         latestSummary,
-        latestFeedback,
         latestFatiguePrediction,
         fatigueHistory,
         login,

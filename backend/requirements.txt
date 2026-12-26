@@ -2,8 +2,7 @@
 #
 # The mobile app runs MediaPipe on-device and sends pose landmarks over the
 # WebSocket, so the server never decodes video. OpenCV and MediaPipe are
-# therefore NOT installed here -- see requirements-serverpose.txt if you need
-# the `frame` (JPEG upload) path, which does server-side pose detection.
+# unnecessary here.
 
 # AI / numeric
 numpy>=1.24.0

@@ -10,12 +10,10 @@
     "newArchEnabled": true,
     "ios": {
       "bundleIdentifier": "com.ahmadiss12.coachvision",
-      "supportsTablet": true,
+      "supportsTablet": false,
       "infoPlist": {
-        "NSCameraUsageDescription": "Allow CoachVision to access the camera for live workout pose tracking.",
-        "NSAppTransportSecurity": {
-          "NSAllowsArbitraryLoads": true
-        }
+        "NSCameraUsageDescription": "CoachVision detects movement on your device and sends joint coordinates to score exercise form. Camera video stays on this device.",
+        "NSPhotoLibraryUsageDescription": "Choose a profile picture to upload to your CoachVision account."
       },
       "runtimeVersion": {
         "policy": "appVersion"
@@ -59,7 +57,18 @@
         }
       ],
       "@react-native-community/datetimepicker",
-      "expo-secure-store"
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

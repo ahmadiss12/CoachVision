@@ -8,6 +8,7 @@ import { MetricTile } from '@/src/components/MetricTile';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { ScreenHeader } from '@/src/components/ScreenHeader';
 import { formatDate, toDate } from '@/src/services/format';
+import { toPlainDigits } from '@/src/services/number-input';
 import { useAppState } from '@/src/state/app-state';
 import { getThemeColors } from '@/src/theme/colors';
 
@@ -22,11 +23,17 @@ function localIsoDay(now = new Date()) {
     return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+/** "2026-11-23" as a date, or null when there is no such day ("2026-13-45"). */
+function parseDay(text) {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(text) ? toDate(text) : null;
+    return date && localIsoDay(date) === text ? date : null;
+}
+
 export function BodyProgressScreen() {
-    const { bodyMetrics, profile, addBodyMetricEntry, loadBodyMetrics, themeMode } = useAppState();
+    const { bodyMetrics, profile, saveProfile, addBodyMetricEntry, loadBodyMetrics, themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
-    const [weightKg, setWeightKg] = useState(profile ? String(profile.weightKg) : '');
-    const [bodyFatPercent, setBodyFatPercent] = useState(profile ? String(profile.bodyFatPercent) : '');
+    const [weightKg, setWeightKg] = useState(String(profile?.weightKg ?? ''));
+    const [bodyFatPercent, setBodyFatPercent] = useState(String(profile?.bodyFatPercent ?? ''));
     const [date, setDate] = useState(localIsoDay());
     const latest = bodyMetrics[0];
     const oldest = bodyMetrics[bodyMetrics.length - 1];
@@ -40,18 +47,48 @@ export function BodyProgressScreen() {
             return 0;
         return Number((latest.bodyFatPercent - oldest.bodyFatPercent).toFixed(1));
     }, [latest, oldest, bodyMetrics.length]);
-    const addEntry = () => {
-        addBodyMetricEntry({
-            weightKg: toNumber(weightKg),
-            bodyFatPercent: toNumber(bodyFatPercent),
-            date: date || undefined,
-        });
+    const [notice, setNotice] = useState('');
+    const [isSaving, setIsSaving] = useState(false);
+    const addEntry = async () => {
+        setNotice('');
+        const weight = toNumber(weightKg);
+        const fat = toNumber(bodyFatPercent);
+        if (weight < 20 || weight > 400) {
+            setNotice('Enter a weight between 20 and 400 kg.');
+            return;
+        }
+        if (bodyFatPercent.trim() && (fat < 1 || fat > 70)) {
+            setNotice('Enter body fat between 1% and 70% or leave it blank.');
+            return;
+        }
+        if (!bodyFatPercent.trim()) {
+            try {
+                await saveProfile({ weightKg: weight });
+                setNotice('Profile weight updated. History requires both measurements.');
+            } catch (error) {
+                setNotice(error?.message || 'Could not save your weight.');
+            }
+            return;
+        }
+        const day = date.trim() || localIsoDay();
+        if (!parseDay(day)) {
+            setNotice('Enter a real date, for example 2026-11-23.');
+            return;
+        }
+        if (day > localIsoDay()) {
+            setNotice("The date can't be in the future.");
+            return;
+        }
+        setIsSaving(true);
+        const problem = await addBodyMetricEntry({ weightKg: weight, bodyFatPercent: fat, date: day });
+        setIsSaving(false);
+        setNotice(problem ?? 'Check-in added.');
     };
     useEffect(() => {
         loadBodyMetrics();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
-    const pickedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? toDate(date) : null;
+    const pickedDate = parseDay(date.trim());
     const header = (
       <View style={styles.header}>
         <ScreenHeader showBack icon="analytics-outline" title="Body progress" subtitle="Weight and body composition check-ins." />
@@ -61,26 +98,28 @@ export function BodyProgressScreen() {
             icon="calendar-outline"
             label="Date"
             value={date}
-            onChangeText={setDate}
+            keyboardType="numbers-and-punctuation"
+            onChangeText={(text) => setDate(toPlainDigits(text))}
             placeholder="YYYY-MM-DD"
             hint={pickedDate ? formatDate(pickedDate) : 'Year-month-day, for example 2026-11-23'}
           />
           <Input icon="scale-outline" label="Weight (kg)" value={weightKg} keyboardType="numeric" placeholder="e.g. 72" onChangeText={setWeightKg}/>
           <Input icon="water-outline" label="Body fat (%)" value={bodyFatPercent} keyboardType="numeric" placeholder="e.g. 18" onChangeText={setBodyFatPercent}/>
-          <PrimaryButton icon="add-circle-outline" title="Add entry" accessibilityRole="button" onPress={addEntry}/>
+          {notice ? <Text accessibilityRole="alert" style={{ color: colors.textPrimary }}>{notice}</Text> : null}
+          <PrimaryButton icon="add-circle-outline" title={bodyFatPercent.trim() ? 'Add entry' : 'Update profile weight'} accessibilityRole="button" busy={isSaving} onPress={addEntry}/>
         </Card>
 
         <View style={styles.summaryGrid}>
           <MetricTile
             icon={deltaWeight < 0 ? 'trending-down-outline' : 'trending-up-outline'}
             label="Weight change"
-            value={`${deltaWeight >= 0 ? '+' : ''}${deltaWeight} kg`}
+            value={bodyMetrics.length < 2 ? '—' : `${deltaWeight >= 0 ? '+' : ''}${deltaWeight} kg`}
             tone={deltaWeight < 0 ? 'success' : deltaWeight > 0 ? 'danger' : 'brand'}
           />
           <MetricTile
             icon={deltaBodyFat < 0 ? 'trending-down-outline' : 'trending-up-outline'}
             label="Body fat change"
-            value={`${deltaBodyFat >= 0 ? '+' : ''}${deltaBodyFat}%`}
+            value={bodyMetrics.length < 2 ? '—' : `${deltaBodyFat >= 0 ? '+' : ''}${deltaBodyFat}%`}
             tone={deltaBodyFat < 0 ? 'success' : deltaBodyFat > 0 ? 'danger' : 'brand'}
           />
         </View>
@@ -107,6 +146,7 @@ export function BodyProgressScreen() {
         )}
         contentContainerStyle={styles.listContent}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
         renderItem={({ item, index }) => {
             const previous = bodyMetrics[index + 1];

@@ -40,10 +40,11 @@ function formatYmd(d) {
 
 export function ProfileFormScreen({ mode }) {
     const router = useRouter();
-    const { profile, goals, saveProfile, themeMode } = useAppState();
+    const { profile, saveProfile, themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
     // No pre-filled birth date: a default would be saved as if the person had entered it.
     const [dobDate, setDobDate] = useState(() => profile?.dateOfBirth ? parseYmdToDate(profile.dateOfBirth) : null);
+    const [draftDate, setDraftDate] = useState(null);
     const [iosPickerVisible, setIosPickerVisible] = useState(false);
     const [heightCm, setHeightCm] = useState(profile?.heightCm ? String(profile.heightCm) : '');
     const [weightKg, setWeightKg] = useState(profile?.weightKg ? String(profile.weightKg) : '');
@@ -63,7 +64,12 @@ export function ProfileFormScreen({ mode }) {
     }, [heightCm, weightKg]);
     const bmiNumber = bmiPreview === '--' ? null : Number(bmiPreview);
     const bmiCategory = getBmiCategoryLabel(bmiNumber);
-    const maximumDob = useMemo(() => new Date(), []);
+    const maximumDob = useMemo(() => {
+        const today = new Date();
+        const cutoff = new Date(today.getFullYear() - 13, today.getMonth(), today.getDate(), 23, 59, 59);
+        if (cutoff.getMonth() !== today.getMonth()) cutoff.setDate(0);
+        return cutoff;
+    }, []);
 
     const openDobPicker = () => {
         if (Platform.OS === 'android') {
@@ -72,7 +78,7 @@ export function ProfileFormScreen({ mode }) {
                 mode: 'date',
                 maximumDate: maximumDob,
                 onChange: (_event, date) => {
-                    if (date) {
+                    if (_event.type === 'set' && date) {
                         setDobDate(date);
                     }
                 },
@@ -80,35 +86,26 @@ export function ProfileFormScreen({ mode }) {
             return;
         }
         if (Platform.OS === 'ios') {
+            setDraftDate(dobDate);
             setIosPickerVisible(true);
         }
     };
 
-    const handleSave = () => {
+    const handleSave = async () => {
         const parsedHeight = toNumber(heightCm);
         const parsedWeight = toNumber(weightKg);
         const parsedBodyFat = toNumber(bodyFatPercent);
-        // Every field is required: empty values must never be replaced by made-up ones.
         const errors = {};
-        if (!dobDate || Number.isNaN(dobDate.getTime())) {
-            errors.dob = 'Choose your date of birth.';
+        if (dobDate && (Number.isNaN(dobDate.getTime()) || dobDate > maximumDob)) {
+            errors.dob = 'You must be at least 13 years old.';
         }
-        if (!heightCm.trim()) {
-            errors.height = 'Enter your height in cm.';
-        }
-        else if (parsedHeight < 80 || parsedHeight > 260) {
+        if (heightCm.trim() && (parsedHeight < 80 || parsedHeight > 260)) {
             errors.height = 'Height should be between 80 and 260 cm.';
         }
-        if (!weightKg.trim()) {
-            errors.weight = 'Enter your weight in kg.';
-        }
-        else if (parsedWeight < 20 || parsedWeight > 400) {
+        if (weightKg.trim() && (parsedWeight < 20 || parsedWeight > 400)) {
             errors.weight = 'Weight should be between 20 and 400 kg.';
         }
-        if (!bodyFatPercent.trim()) {
-            errors.bodyFat = 'Enter your body fat %. A rough guess is fine.';
-        }
-        else if (parsedBodyFat < 1 || parsedBodyFat > 70) {
+        if (bodyFatPercent.trim() && (parsedBodyFat < 1 || parsedBodyFat > 70)) {
             errors.bodyFat = 'Body fat should be between 1% and 70%.';
         }
         setFieldErrors(errors);
@@ -117,30 +114,31 @@ export function ProfileFormScreen({ mode }) {
             return;
         }
         setFormError(null);
-        saveProfile({
-            dateOfBirth: formatYmd(dobDate),
-            heightCm: parsedHeight,
-            weightKg: parsedWeight,
-            bodyFatPercent: parsedBodyFat,
-        });
-        // AppLayout redirects to goals as soon as the profile is saved.
-        if (mode !== 'onboarding') {
-            router.back();
-        } else if (goals) {
-            router.replace('/(app)/(tabs)');
+        try {
+            await saveProfile({
+                dateOfBirth: dobDate ? formatYmd(dobDate) : null,
+                heightCm: parsedHeight || null,
+                weightKg: parsedWeight || null,
+                bodyFatPercent: parsedBodyFat || null,
+            });
+        } catch (error) {
+            setFormError(error?.message || 'Could not save your profile.');
+            return;
         }
+        if (mode === 'onboarding') router.replace('/(app)/onboarding-goals');
+        else router.back();
     };
 
     return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScrollView automaticallyAdjustKeyboardInsets contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <ScreenHeader
           showBack={mode !== 'onboarding'}
           icon="person-circle-outline"
-          title={mode === 'onboarding' ? 'Complete profile' : 'Edit body profile'}
-          subtitle={mode === 'onboarding'
-            ? 'Used to tailor your workouts and daily check-ins.'
-            : 'Update your latest measurements at any time.'}
+          title={mode === 'onboarding' ? 'Body profile' : 'Edit body profile'}
+          subtitle="All fields are optional. You can change them later in Settings."
         />
+        {mode === 'onboarding' && <PrimaryButton variant="secondary" title="Skip for now"
+          onPress={() => router.replace('/(app)/onboarding-goals')}/>}
 
         <Card style={styles.formCard}>
           <View style={styles.dobBlock}>
@@ -154,6 +152,7 @@ export function ProfileFormScreen({ mode }) {
                   'aria-invalid': fieldErrors.dob ? 'true' : undefined,
                   onChange: (e) => {
                       const v = e.currentTarget.value;
+                      if (!v) setDobDate(null);
                       if (v) {
                           const [y, m, d] = v.split('-').map(Number);
                           if (y && m && d)
@@ -187,12 +186,15 @@ export function ProfileFormScreen({ mode }) {
                 <Text style={[styles.dobValue, { color: dobDate ? colors.textPrimary : colors.textSecondary }]}>{dobDate ? formatBirthDate(dobDate) : 'Choose a date'}</Text>
                 <Ionicons name="chevron-down" size={18} color={colors.textSecondary} aria-hidden />
               </Pressable>)}
+            {dobDate && <Pressable accessibilityRole="button" onPress={() => setDobDate(null)} style={{ paddingVertical: 12 }}>
+              <Text style={{ color: colors.brandAlt }}>Clear date of birth</Text>
+            </Pressable>}
             {fieldErrors.dob ? <Text style={[styles.fieldError, { color: colors.danger }]}>{fieldErrors.dob}</Text> : null}
           </View>
 
           <Input icon="resize-outline" label="Height (cm)" value={heightCm} keyboardType="numeric" placeholder="e.g. 175" onChangeText={setHeightCm} error={fieldErrors.height}/>
           <Input icon="scale-outline" label="Weight (kg)" value={weightKg} keyboardType="numeric" placeholder="e.g. 72" onChangeText={setWeightKg} error={fieldErrors.weight}/>
-          <Input icon="water-outline" label="Body fat (%)" value={bodyFatPercent} keyboardType="numeric" placeholder="e.g. 18" onChangeText={setBodyFatPercent} error={fieldErrors.bodyFat} hint="Not sure? A rough guess is fine. You can change it later."/>
+          <Input icon="water-outline" label="Body fat (%)" value={bodyFatPercent} keyboardType="numeric" placeholder="e.g. 18" onChangeText={setBodyFatPercent} error={fieldErrors.bodyFat} hint="Leave blank if unknown."/>
         </Card>
 
         {Platform.OS === 'ios' ? (<Modal animationType="slide" transparent visible={iosPickerVisible} onRequestClose={() => setIosPickerVisible(false)}>
@@ -205,19 +207,19 @@ export function ProfileFormScreen({ mode }) {
                     <Text style={[styles.modalAction, { color: colors.textSecondary }]}>Cancel</Text>
                   </Pressable>
                   <Text accessibilityRole="header" style={[styles.modalTitle, { color: colors.textPrimary }]}>Date of birth</Text>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Done" onPress={() => { setDobDate((current) => current ?? PICKER_START_DATE); setIosPickerVisible(false); }} style={styles.modalButton}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Done" onPress={() => { setDobDate(draftDate); setIosPickerVisible(false); }} style={styles.modalButton}>
                     <Text style={[styles.modalAction, { color: colors.brandAlt, fontWeight: '700' }]}>Done</Text>
                   </Pressable>
                 </View>
                 <DateTimePicker
-                  value={dobDate ?? PICKER_START_DATE}
+                  value={draftDate ?? PICKER_START_DATE}
                   mode="date"
                   display="spinner"
                   themeVariant={themeMode === 'dark' ? 'dark' : 'light'}
                   maximumDate={maximumDob}
                   onChange={(_, date) => {
                       if (date)
-                          setDobDate(date);
+                          setDraftDate(date);
                   }}
                 />
               </Pressable>

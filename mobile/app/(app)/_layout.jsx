@@ -1,21 +1,13 @@
-import { Redirect, Stack, useSegments } from 'expo-router';
+import { Redirect, Stack } from 'expo-router';
 import { oneCopy } from '@/src/navigation/one-copy';
 import { useAppState } from '@/src/state/app-state';
 export default function AppLayout() {
-    const segments = useSegments();
-    const { isHydrating, isAuthenticated, needsOnboarding, needsGoalsOnboarding } = useAppState();
+    const { isHydrating, isAuthenticated } = useAppState();
     if (isHydrating) {
         return null;
     }
     if (!isAuthenticated) {
         return <Redirect href="/(auth)/login"/>;
-    }
-    const currentLeaf = segments[segments.length - 1];
-    if (needsOnboarding && currentLeaf !== 'onboarding-profile') {
-        return <Redirect href="/(app)/onboarding-profile"/>;
-    }
-    if (!needsOnboarding && needsGoalsOnboarding && currentLeaf !== 'onboarding-goals') {
-        return <Redirect href="/(app)/onboarding-goals"/>;
     }
     return (<Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(tabs)"/>

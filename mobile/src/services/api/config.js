@@ -37,7 +37,7 @@ const normalizeOriginForPlatform = (origin) => {
 };
 
 const API_ORIGIN = trimTrailingSlash(
-  normalizeOriginForPlatform(withDefault(process.env.EXPO_PUBLIC_API_ORIGIN, 'http://127.0.0.1:8001'))
+  normalizeOriginForPlatform(withDefault(process.env.EXPO_PUBLIC_API_ORIGIN, __DEV__ ? 'http://127.0.0.1:8001' : 'https://coachvision-thdo.onrender.com'))
 );
 const API_PREFIX = withDefault(process.env.EXPO_PUBLIC_API_PREFIX, '/v1');
 
@@ -53,6 +53,12 @@ const WEB_DASHBOARD_URL = trimTrailingSlash(
     'https://web-ahmadiss12s-projects.vercel.app'
   )
 );
+
+// Development servers can use LAN HTTP. Never send release data over plaintext.
+if (!__DEV__ && (!/^https:\/\//i.test(API_ORIGIN) || !/^wss:\/\//i.test(WS_ORIGIN) ||
+    !/^https:\/\//i.test(WEB_DASHBOARD_URL))) {
+  throw new Error('Release builds require HTTPS and WSS endpoints.');
+}
 
 export const apiConfig = {
   apiOrigin: API_ORIGIN,

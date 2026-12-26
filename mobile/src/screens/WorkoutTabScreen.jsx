@@ -45,7 +45,7 @@ export function WorkoutTabScreen() {
             </View>
             <View style={styles.quickCopy}>
               <Text style={[styles.quickTitle, { color: colors.textPrimary }]}>New workout</Text>
-              <Text style={[styles.quickText, { color: colors.textSecondary }]}>Pick an exercise and the camera checks your form as you go.</Text>
+              <Text style={[styles.quickText, { color: colors.textSecondary }]}>Choose an exercise and allow camera access for live fitness feedback. AI estimates can be wrong and are not medical advice.</Text>
             </View>
           </View>
           <PrimaryButton icon="play-outline" title="Start new workout" accessibilityRole="button" onPress={() => router.push('/(app)/workout-setup')}/>

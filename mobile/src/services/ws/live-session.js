@@ -30,7 +30,7 @@ export function createLiveSessionSocket({
   const connect = () =>
     new Promise((resolve, reject) => {
       try {
-        const url = buildWsUrl('/ws/live', { token: accessToken });
+        const url = buildWsUrl('/ws/live');
         socket = new WebSocket(url);
       } catch (error) {
         reject(error);
@@ -47,6 +47,7 @@ export function createLiveSessionSocket({
 
       socket.onopen = () => {
         clearTimeout(timer);
+        socket.send(JSON.stringify({ type: 'auth', token: accessToken }));
         opened = true;
         resolve();
       };
@@ -108,6 +109,8 @@ export function createLiveSessionSocket({
     return true;
   };
 
+  const isOpen = () => socket?.readyState === WebSocket.OPEN;
+
   const close = () => {
     closedByApp = true;
     if (socket && socket.readyState <= WebSocket.OPEN) {
@@ -118,6 +121,7 @@ export function createLiveSessionSocket({
   return {
     connect,
     send,
+    isOpen,
     close,
   };
 }

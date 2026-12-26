@@ -11,14 +11,10 @@ import { describeFieldErrors, getLoginErrors, withoutFieldError } from '../servi
 import { useAppState } from '../state/app-state';
 import { getThemeColors } from '../theme/colors';
 
-function hasSavedBodyProfile(user) {
-    return Boolean(user?.date_of_birth && user?.height_cm && user?.weight_kg);
-}
-
 export function LoginScreen() {
     const router = useRouter();
     const params = useLocalSearchParams();
-    const { login, loadCurrentUser, saveGoals, isBusy, latestError, clearError, themeMode } = useAppState();
+    const { login, loadCurrentUser, isBusy, latestError, clearError, themeMode } = useAppState();
     const colors = getThemeColors(themeMode);
     // Arriving from a password reset: the email is filled in and a note confirms it worked.
     const justReset = params?.reset === '1';
@@ -41,14 +37,11 @@ export function LoginScreen() {
         }
         const user = await login({ email: email.trim(), password });
         if (user) {
-            // Only clients have a body profile to fill in; trainers and admins
-            // go straight to their tabs, as they do after registering.
-            const needsBodyProfile = user.role === 'client' && !hasSavedBodyProfile(user);
-            router.replace(needsBodyProfile ? '/(app)/onboarding-profile' : '/');
+            router.replace('/(app)/(tabs)');
         }
     };
     return (<SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <ScrollView automaticallyAdjustKeyboardInsets contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
           <View style={[styles.iconMark, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Ionicons name="lock-closed-outline" size={30} color={colors.brandAlt} />
@@ -75,6 +68,8 @@ export function LoginScreen() {
             placeholder="Password"
             secureTextEntry
             textContentType="password"
+            returnKeyType="go"
+            onSubmitEditing={handleLogin}
             onChangeText={editField('password', setPassword)}
             error={fieldErrors.password}
           />
@@ -121,7 +116,6 @@ export function LoginScreen() {
                   return;
                 }
                 await loadCurrentUser();
-                saveGoals({ targetWeightKg: 75, targetBodyFatPercent: 15, weeklyWorkoutTarget: 4 });
                 router.replace('/(app)/(tabs)');
               }}
             >

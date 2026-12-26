@@ -1,3 +1,4 @@
+import { withdrawLiveAnalysis } from '../services/live-permission';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
@@ -32,7 +33,12 @@ function describeBodyData(profile) {
     }
     const category = getBmiCategoryLabel(profile.bmi ?? null);
     const bmi = profile.bmi ? ` · BMI ${profile.bmi}${category !== '--' ? ` (${category})` : ''}` : '';
-    return `${profile.heightCm} cm · ${profile.weightKg} kg${bmi}`;
+    const measurements = [
+        profile.heightCm && `${profile.heightCm} cm`,
+        profile.weightKg && `${profile.weightKg} kg`,
+        profile.bodyFatPercent != null && `${profile.bodyFatPercent}% body fat`,
+    ].filter(Boolean);
+    return measurements.length ? measurements.join(' · ') + bmi : 'No measurements yet';
 }
 
 function describeSessions(count) {
@@ -58,6 +64,7 @@ export function SettingsScreen() {
     const isAthlete = userRole === 'client';
     const colors = getThemeColors(themeMode);
     const displayName = getDisplayName(authUser);
+    const [consentNotice, setConsentNotice] = useState('');
     const [isNameOpen, setIsNameOpen] = useState(false);
     const [nameDraft, setNameDraft] = useState('');
     const [nameError, setNameError] = useState(null);
@@ -184,6 +191,11 @@ export function SettingsScreen() {
         </Card>
 
         <Card style={styles.listCard}>
+          {isAthlete && <SettingRow icon="videocam-off-outline" label="Withdraw live analysis consent"
+            value={consentNotice || 'Ask again before the next camera workout on this device'}
+            onPress={async () => setConsentNotice(await withdrawLiveAnalysis(authUser?.id)
+                ? 'Consent withdrawn. You will be asked next time.'
+                : 'Could not save. Please try again.')} colors={colors}/>}
           <SettingRow icon="shield-checkmark-outline" label="Privacy policy" value="What we collect and how to delete it" onPress={() => openLegalPage(LEGAL_PAGES.privacy)} colors={colors} isLast/>
         </Card>
 

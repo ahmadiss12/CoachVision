@@ -58,13 +58,53 @@ class ProfilePhotoAndGoalsTests(unittest.TestCase):
     def setUp(self) -> None:
         resp = client.post(
             "/v1/auth/register",
-            json={"email": f"u-{uuid4().hex[:8]}@example.com", "password": "secret123", "display_name": "Maya"},
+            json={
+                "age": 18, "privacy_accepted": True, "terms_accepted": True,
+                "email": f"u-{uuid4().hex[:8]}@example.com", "password": "secret123", "display_name": "Maya"},
         )
         self.assertEqual(resp.status_code, 200, resp.text)
         self.headers = {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
     def patch_me(self, body):
         return client.patch("/v1/users/me", json=body, headers=self.headers)
+
+    def test_registration_checks_age_and_consent_for_both_roles(self):
+        for role in ("client", "trainer"):
+            body = dict(email=f"{uuid4()}@example.com", display_name="Test", password="secret123",
+                        age=13, role=role, privacy_accepted=True, terms_accepted=True)
+            for key, invalid in (("age", 12), ("age", 13.1), ("privacy_accepted", False),
+                                 ("terms_accepted", False), ("terms_accepted", "true")):
+                missing = body.copy()
+                missing.pop(key)
+                for data in (missing, {**body, key: invalid}):
+                    self.assertEqual(client.post("/v1/auth/register", json=data).status_code, 422)
+            self.assertEqual(client.post("/v1/auth/register", json=body).status_code, 200)
+
+    def test_optional_profile_and_goals(self):
+        from datetime import datetime, timezone
+        today = datetime.now(timezone.utc).date().isoformat()
+        for dob in (today, "bad", "2099-01-01"):
+            self.assertEqual(self.patch_me({"date_of_birth": dob}).status_code, 422)
+        me = self.patch_me({"height_cm": 170, "weekly_workout_target": 2}).json()
+        for field in ("date_of_birth", "weight_kg", "body_fat_percent", "target_weight_kg"):
+            self.assertIsNone(me[field])
+        self.patch_me({"height_cm": None, "target_weight_kg": 62})
+        me = client.get("/v1/users/me", headers=self.headers).json()
+        self.assertIsNone(me["height_cm"])
+        self.assertEqual(me["weekly_workout_target"], 2)
+        self.assertEqual(me["target_weight_kg"], 62)
+        self.assertIsNone(self.patch_me({"weekly_workout_target": None}).json()["weekly_workout_target"])
+
+    def test_an_older_check_in_keeps_the_current_weight(self):
+        def check_in(day, weight):
+            body = {"date": day, "weight_kg": weight, "body_fat_percent": 20}
+            self.assertEqual(client.post("/v1/users/me/body-metrics", json=body, headers=self.headers).status_code, 201)
+            return client.get("/v1/users/me", headers=self.headers).json()["weight_kg"]
+
+        self.assertEqual(check_in("2026-12-10", 70), 70)
+        self.assertEqual(check_in("2026-11-10", 75), 70)
+        self.assertEqual(check_in("2026-12-10", 69), 69)
+        self.assertEqual(check_in("2026-12-20", 68), 68)
 
     def test_photo_is_saved_and_comes_back(self):
         self.assertEqual(self.patch_me({"avatar_url": SMALL_JPEG}).status_code, 200)
